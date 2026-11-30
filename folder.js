@@ -210,7 +210,7 @@ export class Folder {
     return handle;
   }
 
-  /** Slider control. opts: { min, max, step, value, onChange, id } */
+  /** Slider control. opts: { min, max, step, value, suffix, format, onChange, id } */
   addSlider(label, opts = {}) {
     const wrapped = this._wrapOnChange(label, opts);
     return this._add(opts.id || label, this._bindUndo(wrapped, createSlider(label, wrapped)));

@@ -47,6 +47,8 @@
     "./vue": "./adapters/vue.js",
     "./animation": "./animation.js",
     "./camera-control": "./camera-control.js",
+    "./lighting-studio": "./lighting-studio.js",
+    "./lighting-presets": "./lighting-presets.js",
     "./exports": "./exports.js",
     "./materials": "./materials.js",
     "./mcp-bridge": "./mcp-bridge.js",

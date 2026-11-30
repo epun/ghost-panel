@@ -284,6 +284,7 @@ The factory shows up in `Shift+A` the next time the menu opens.
 | **Floating panels** | Inspector + Scene. Drag headers, collapse bodies, clamps to viewport, theme-aware. |
 | **Outliner** | Click to select · eye to hide · trash to delete (with confirm modal) · double-click to rename · focus reticle to look through cameras. |
 | **Materials palette** | Every material in the scene as a rendered sphere swatch. Click to edit it in the Inspector · drag onto geometry to apply · `⌥`-drop to hit one face. |
+| **Lighting Studio** | Key / Fill / Rim rig placed by angle around the subject: top-down dial, live preview, Kelvin + gels + gobos, and 26 Studio / Cinema presets (Rembrandt, Rim backlit, Film noir, Golden hour, …). |
 | **Contextual inspector** | Mini transform toolbar pinned to the panel edge. Live X/Y/Z + W/H + rotation. Drag-scrub or type to commit. |
 | **Transform gizmos** | Real `THREE.TransformControls` in 3D · custom SVG handles in 2D · CSS-transform handles on DOM elements. `G`/`R`/`S` for modal transform with `X`/`Y`/`Z` axis constraints. |
 | **Graph editor** | F-curves + dope sheet. Per-key easing. Scrubbable playhead. Bind tracks to any host property at runtime. |
@@ -409,6 +410,41 @@ fingerprint of each material's visual properties, so editing roughness redraws
 one swatch and nothing else. Where WebGL isn't available the swatches fall back
 to flat base-color chips and everything else keeps working.
 
+### Lighting Studio — key, fill, rim
+
+The Inspector carries a **Lighting Studio** folder (collapsed until you open it).
+It lights the subject the way a photographer would: up to three lights — Key,
+Fill, Rim — each placed by **azimuth** (0° = from the camera, 90° = camera
+right, 180° = behind) and **elevation** (Low / Eye / 45° / Top), with beam
+spread, softness, intensity, colour temperature in Kelvin, a gel, and a gobo
+(louver, window, dapple, dots).
+
+- **Dial** — a top-down map of the rig, camera at the bottom. Drag a light to
+  orbit it; Shift-drag to raise or lower it.
+- **Preview** — a key sphere and cube rendered offscreen, so a setup can be
+  auditioned before it touches the scene.
+- **Presets** — *Studio rigs* (Softbox, Rembrandt, Chiaroscuro, Rim backlit,
+  Ring flash, High key, Split side, Butterfly, Optical snoot, Strip rim,
+  Cross-gelled, Underlit, Gobo louver) and *Cinema looks* (Film noir, Golden
+  hour, Moonlight, Neon dusk, Teal & orange, …), each with a rendered thumbnail,
+  hover card and description.
+
+Nothing is added to your scene until the rig is **Live** — picking a preset
+turns it on. Live adds one group of SpotLights plus a hemisphere ambient,
+lists the lights in the Outliner, and mutes your own lights so the preset reads
+as designed; turning Live off restores them exactly. Every edit is one undo
+step, and moving a rig light with the gizmo feeds back into the studio.
+
+```js
+ui.lightingStudio.applyPreset('rembrandt');
+ui.lightingStudio.setLight('rim', { azimuth: 200, elevation: 30, gel: 'ctb' });
+ui.lightingStudio.describe();   // angles + names: "Rim · 200° · Back rim", key:fill ratio, …
+
+createGhostPanel({ scene, camera, renderer, lightingStudio: false });  // opt out
+```
+
+The rig's key casts shadows only if your renderer has `shadowMap.enabled`.
+
 ### Custom exporters
 
 The export menu is extensible. Register a format and it appears alongside the
@@ -497,10 +533,10 @@ if (import.meta.env.DEV) attachMCPBridge(ui, { token: 'paste-from-the-server' })
 Register it with your client — for Claude Code, `claude mcp add ghost-panel -- npx ghost-panel-mcp`.
 
 **Reads:** `describe_skills` · `suggest_skills` · `get_scene_tree` · `get_object` ·
-`list_materials` · `get_panel_state` · `get_diagnostics` · `screenshot`
+`list_materials` · `get_panel_state` · `get_lighting` · `get_diagnostics` · `screenshot`
 
 **Writes:** `select_object` · `set_transform` · `set_control` · `apply_skill` ·
-`assign_material` · `set_camera` · `focus_object` · `undo` · `redo`
+`assign_material` · `set_lighting` · `set_camera` · `focus_object` · `undo` · `redo`
 
 Every write goes through the same public API a click would, so an agent's edit
 lands on your undo stack and you can Cmd+Z it. Nothing ships executable code
@@ -591,6 +627,7 @@ Or override directly in CSS:
 | `liquidGlassScenePanel` | `false` | Same for the scene panel |
 | `scenePanel` | `false` | Add the left Outliner panel |
 | `materialsPanel` | `true` | Add the materials palette under the Outliner (Three.js hosts) |
+| `lightingStudio` | `true` | Add the Lighting Studio to the Inspector (Three.js hosts). Pass an object for options, e.g. `{ collapsed: false }` |
 | `scene` · `camera` · `renderer` · `controls` | — | Three.js handles. Trigger the 3D workflow automatically. |
 | `autoRegister` | `true` | Auto-scan and register scene objects |
 | `cameraControl` | `'auto'` | Built-in free camera. `'auto'` mounts it only when you didn't pass `controls`; `true` takes the camera on mount; `false` opts out. |
@@ -609,6 +646,7 @@ Or override directly in CSS:
 | `ui.toggleKeys` | Chords currently bound to show/hide, e.g. `['Shift+D']` |
 | `ui.cameraControl` | Free-camera handle: `enable()`, `disable()`, `toggle()`, `isActive`, `controls`. `null` when the host owns the camera or `cameraControl: false`. |
 | `ui.objectManager` | `SceneObjectManager` (Three.js) or generic `ObjectManager`. Has `register`, `select`, `remove`, `on('change' \| 'select' \| 'register' \| 'remove')`, etc. |
+| `ui.lightingStudio` | Lighting Studio handle: `applyPreset`, `setLight`, `selectLight`, `setEnabled`, `setCount`, `setMode`, `setAmbient`, `batch`, `describe`, `getState`, `onChange`, `reaim`. `null` on non-Three hosts. |
 | `ui.materials` | Materials palette handle: `create`, `select`, `remove`, `assign`, `assignToSelection`, `getMaterials`, `setFilter`, `refresh`, `active`. `null` on non-Three hosts. |
 | `ui.refreshMaterials()` | Re-scan the scene for materials and redraw the swatches |
 | `ui.mcp` | MCP bridge handle when `attachMCPBridge()` is used: `connected`, `readOnly`, `url`, `dispose()` |
@@ -624,7 +662,7 @@ Or override directly in CSS:
 ```js
 const f = ui.addFolder('Lighting');
 
-f.addSlider   (label, { min, max, step, value, suffix, onChange, id })
+f.addSlider   (label, { min, max, step, value, suffix, format, onChange, id })
 f.addColor    (label, { value, onChange, id })
 f.addCheckbox (label, { value, onChange, id })
 f.addNumber   (label, { min, max, step, value, suffix, onChange, id })

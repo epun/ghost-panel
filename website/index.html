@@ -729,16 +729,16 @@ npx ghost-panel-mcp</pre>
     <p><strong>3.</strong> Register it with your client.</p>
     <pre>claude mcp add ghost-panel -- npx ghost-panel-mcp</pre>
 
-    <p>Your agent now has seventeen tools against the live page.</p>
+    <p>Your agent now has nineteen tools against the live page.</p>
 
     <div class="api-block">
       <div class="api-sig">Reads</div>
-      <div class="api-desc"><code>describe_skills</code> · <code>suggest_skills</code> · <code>get_scene_tree</code> · <code>get_object</code> · <code>list_materials</code> · <code>get_panel_state</code> · <code>get_diagnostics</code> · <code>screenshot</code></div>
+      <div class="api-desc"><code>describe_skills</code> · <code>suggest_skills</code> · <code>get_scene_tree</code> · <code>get_object</code> · <code>list_materials</code> · <code>get_panel_state</code> · <code>get_lighting</code> · <code>get_diagnostics</code> · <code>screenshot</code></div>
     </div>
 
     <div class="api-block">
       <div class="api-sig">Writes</div>
-      <div class="api-desc"><code>select_object</code> · <code>set_transform</code> · <code>set_control</code> · <code>apply_skill</code> · <code>assign_material</code> · <code>set_camera</code> · <code>focus_object</code> · <code>undo</code> · <code>redo</code></div>
+      <div class="api-desc"><code>select_object</code> · <code>set_transform</code> · <code>set_control</code> · <code>apply_skill</code> · <code>assign_material</code> · <code>set_lighting</code> · <code>set_camera</code> · <code>focus_object</code> · <code>undo</code> · <code>redo</code></div>
     </div>
 
     <p>Every write goes through the same public API a click would, so an agent's edit lands on your undo stack and <kbd>Cmd+Z</kbd> takes it back. Nothing ships executable code into the page — <code>register_skill</code> is deliberately absent from the MCP surface, because a skill carries <code>apply()</code> and <code>teardown()</code> function bodies and registering one remotely would be arbitrary code execution in your browser.</p>

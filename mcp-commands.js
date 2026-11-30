@@ -11,11 +11,20 @@
  * through the palette. An agent's edit should be as undoable as a human's.
  */
 import { TOOLS_BY_NAME, WRITE_TOOLS } from './mcp/tools.js';
+import { sanitizeLightPatch } from './lighting-presets.js';
 
 /** Thrown for anything the agent can fix by calling a different tool or argument. */
 export class CommandError extends Error {}
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v));
+
+function requireStudio(ui) {
+  if (!ui?.lightingStudio) {
+    throw new CommandError('No Lighting Studio on this panel — it needs a Three.js host ' +
+      '(scene, camera, renderer) and createGhostPanel({ lightingStudio: true }).');
+  }
+  return ui.lightingStudio;
+}
 
 function requireObject(ui, name) {
   const om = ui?.objectManager;
@@ -293,6 +302,52 @@ export const COMMANDS = {
     }
     om.focus(name);
     return { focused: name, camera: readVec(ui._camera?.position) };
+  },
+
+  get_lighting(ui) {
+    return requireStudio(ui).describe();
+  },
+
+  set_lighting(ui, args) {
+    const studio = requireStudio(ui);
+    const { preset, enabled, mode, count, role, light, ambient } = args;
+    const known = studio.presets.map(p => p.id);
+    // Validate everything up front so a bad field can't leave a half-applied rig.
+    if (preset !== undefined && !known.includes(preset)) {
+      throw new CommandError(`No lighting preset ${JSON.stringify(preset)}. Known: ${known.join(', ')}`);
+    }
+    if (light !== undefined) {
+      if (!['key', 'fill', 'rim'].includes(role)) {
+        throw new CommandError('`light` needs `role`: one of key, fill, rim.');
+      }
+      if (!light || typeof light !== 'object') throw new CommandError('`light` must be an object of fields to change.');
+      try { sanitizeLightPatch(light); }
+      catch (e) { throw new CommandError(e.message); }
+    } else if (role !== undefined && !['key', 'fill', 'rim'].includes(role)) {
+      throw new CommandError('`role` must be one of key, fill, rim.');
+    }
+    if (count !== undefined && !(Number.isInteger(count) && count >= 1 && count <= 3)) {
+      throw new CommandError('`count` must be 1, 2 or 3.');
+    }
+    if (mode !== undefined && !['studio', 'cinema'].includes(mode)) {
+      throw new CommandError('`mode` must be "studio" or "cinema".');
+    }
+    if (ambient !== undefined && !num(ambient)) throw new CommandError('`ambient` must be a finite number.');
+    if (enabled !== undefined && typeof enabled !== 'boolean') throw new CommandError('`enabled` must be a boolean.');
+    if ([preset, enabled, mode, count, role, light, ambient].every(v => v === undefined)) {
+      throw new CommandError('Nothing to change. Pass preset, enabled, mode, count, role/light or ambient.');
+    }
+
+    studio.batch(preset ? `agent: ${preset}` : 'agent: lighting', (s) => {
+      if (preset !== undefined) s.applyPreset(preset);
+      if (mode !== undefined) s.setMode(mode);
+      if (count !== undefined) s.setCount(count);
+      if (enabled !== undefined) s.setEnabled(enabled);
+      if (role !== undefined) s.selectLight(role);
+      if (light !== undefined) s.setLight(role, light);
+      if (ambient !== undefined) s.setAmbient(ambient);
+    });
+    return studio.describe();
   },
 
   undo(ui) {

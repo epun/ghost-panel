@@ -141,7 +141,11 @@ export function createSlider(label, opts = {}) {
     const pct = Math.max(0, Math.min(1, t)) * 100;
     fillEl.style.width = `${pct}%`;
     indicator.style.left = `${pct}%`;
-    valueEl.textContent = current.toFixed(decimals) + (suffix ? ` ${suffix}` : '');
+    // `format(v)` lets a slider read in its own vocabulary ("34° · Eye",
+    // "5600 K · Daylight") instead of a bare number + suffix.
+    valueEl.textContent = typeof opts.format === 'function'
+      ? String(opts.format(current))
+      : current.toFixed(decimals) + (suffix ? ` ${suffix}` : '');
     // Indicator-vs-value overlap: when the slider's value text and the
     // indicator collide visually, dim the indicator so the number stays
     // readable. The text has higher z-index AND mix-blend-mode: difference
