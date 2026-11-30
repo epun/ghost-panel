@@ -33,7 +33,9 @@ writes (`select_object`, `set_transform`, `set_control`, `apply_skill`,
 `get_lighting` / `set_lighting` drive the Lighting Studio (`ui.lightingStudio`):
 apply a preset by id, switch the rig Live, set the light count, or edit one
 light by role (`key` / `fill` / `rim`) in degrees — azimuth 0 = from the camera,
-90 = camera right, 180 = behind the subject. One call is one undo step.
+90 = camera right, 180 = behind the subject. `save_as: "Name"` keeps the result
+in the user's saved rigs (ids start `user:` and apply like any preset). One call
+is one undo step. Deleting a user's saved rig is deliberately in-page only.
 
 What the MCP surface deliberately does NOT expose is `register_skill`. A skill
 carries `apply()` and `teardown()` function bodies, so registering one from

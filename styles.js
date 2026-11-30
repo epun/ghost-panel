@@ -5443,6 +5443,64 @@ body.dui-mat-dragging { cursor: copy; }
   background: hsl(142 70% 55%);
 }
 .dui-lstudio-tile.dui-selected .dui-lstudio-check { display: block; }
+
+/* Saved rigs: the + Save tile, a delete cross on hover, inline naming */
+.dui-lstudio-save {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 10.5px;
+  color: hsl(var(--muted-foreground, 240 5% 65%));
+  background: transparent;
+  border-style: dashed;
+}
+.dui-lstudio-save:hover { color: hsl(var(--foreground, 0 0% 98%)); }
+.dui-lstudio-plus {
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 300;
+}
+.dui-lstudio-del {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 15px;
+  text-align: center;
+  color: #fff;
+  background: hsl(0 0% 0% / 0.6);
+  cursor: pointer;
+}
+.dui-lstudio-del:hover { background: hsl(0 72% 50%); }
+.dui-lstudio-tile-user:hover .dui-lstudio-del,
+.dui-lstudio-tile-user:focus-visible .dui-lstudio-del { display: block; }
+.dui-lstudio-naming {
+  cursor: default;
+  border-color: hsl(var(--foreground, 0 0% 98%) / 0.6);
+}
+.dui-lstudio-naming:hover { transform: none; }
+.dui-lstudio-name-input {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  height: 22px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 10.5px;
+  color: hsl(var(--foreground, 0 0% 98%));
+  background: hsl(var(--background, 240 6% 9%) / 0.92);
+  border: 1px solid hsl(var(--border, 240 5% 18%));
+  border-radius: 4px;
+  outline: none;
+}
+.dui-lstudio-name-input:focus { border-color: hsl(var(--ring, 240 5% 65%)); }
 .dui-lstudio-desc {
   min-height: 30px;
   padding: 6px 8px;

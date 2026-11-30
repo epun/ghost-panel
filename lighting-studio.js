@@ -41,6 +41,7 @@ import {
   LIMITS, wrapDeg, azimuthZone, azimuthSide, elevationZone, spreadZone,
   softnessZone, kelvinZone, kelvinToRGB, kelvinToHex, lightColorHex, lightingRatio,
   describeLight, lightPosition, anglesFromPosition, headingFrom, PRESETS, PRESETS_BY_ID,
+  stateToRig, normalizeUserRig, cleanRigName,
   MODES, defaultState, cloneState, statesEqual, activeRoles, presetToState,
   sanitizeLightPatch, clamp, DEG, defaultLight,
 } from './lighting-presets.js';
@@ -364,6 +365,50 @@ export function attachLightingStudio(ui, opts = {}) {
   let lastFrameAt = 0;
   const listeners = new Set();
 
+  // ── Saved rigs ────────────────────────────────────────────────────────────
+  //
+  // The user's own presets. Persisted per origin in localStorage (pass
+  // `storageKey: false` to keep them in memory only, or a string to share a
+  // library between pages). `onRigsChange(rigs)` lets a host sync them
+  // anywhere else — a project file, a server, a teammate.
+  const storageKey = opts.storageKey === undefined ? 'ghost-panel-lighting-rigs' : opts.storageKey;
+  let userRigs = loadRigs();
+  /** null, or { id: null } while naming a new rig / { id } while renaming one. */
+  let naming = null;
+  const findPreset = (id) => (id && (userRigs.find(r => r.id === id) || PRESETS_BY_ID[id])) || null;
+  const allPresets = () => [...PRESETS, ...userRigs];
+
+  function loadRigs() {
+    if (!storageKey) return [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      if (!Array.isArray(saved)) return [];
+      const seen = new Set();
+      return saved.map(normalizeUserRig).filter(r => r && !seen.has(r.id) && seen.add(r.id));
+    } catch (e) {
+      log.warn('lighting-studio', 'saved rigs unreadable — starting with none:', e);
+      return [];
+    }
+  }
+
+  const exportRigs = () => JSON.parse(JSON.stringify(userRigs));
+
+  /** Swap the whole library. Library edits never touch the scene. */
+  function setRigs(next) {
+    userRigs = next;
+    if (storageKey) {
+      try { localStorage.setItem(storageKey, JSON.stringify(userRigs)); }
+      catch (e) { log.warn('lighting-studio', 'could not save rigs to localStorage:', e); }
+    }
+    try { opts.onRigsChange?.(exportRigs()); }
+    catch (e) { log.warn('lighting-studio', 'onRigsChange failed:', e); }
+    if (!disposed) {
+      renderPresets();
+      queueThumbs();
+      emit();
+    }
+  }
+
   // ── Frame (subject + front) ───────────────────────────────────────────────
 
   const isRigObject = (o) => {
@@ -537,14 +582,30 @@ export function attachLightingStudio(ui, opts = {}) {
    */
   let gesture = null;
   function beginGesture() {
-    if (!gesture) gesture = { before: cloneState(state), label: null };
+    if (!gesture) gesture = { before: cloneState(state), label: null, ops: [] };
   }
   function endGesture() {
     if (!gesture) return;
     const g = gesture;
     gesture = null;
-    if (!g.label || statesEqual(g.before, state)) return;
-    pushUndo(g.label, g.before, cloneState(state));
+    const changed = !statesEqual(g.before, state);
+    if (!g.label || (!changed && !g.ops.length)) return;
+    if (!g.ops.length) { pushUndo(g.label, g.before, cloneState(state)); return; }
+    // Library edits (save / delete / rename a rig) made inside the same
+    // gesture or batch ride along in the one entry.
+    const after = cloneState(state);
+    const ops = g.ops;
+    ui?._undo?.push?.({
+      label: `Lighting: ${g.label}`,
+      undo: () => { for (const op of [...ops].reverse()) op.undo(); setStateInternal(g.before); },
+      redo: () => { for (const op of ops) op.redo(); setStateInternal(after); },
+    });
+  }
+
+  /** Record a library edit: folded into an open gesture/batch, else its own step. */
+  function recordOp(label, undo, redo) {
+    if (gesture) { gesture.ops.push({ undo, redo }); gesture.label ||= label; return; }
+    ui?._undo?.push?.({ label: `Lighting: ${label}`, undo, redo });
   }
 
   /**
@@ -776,18 +837,39 @@ export function attachLightingStudio(ui, opts = {}) {
   function renderPresets() {
     const mode = MODES.find(m => m.id === state.mode) || MODES[0];
     presetsEl.querySelector('.dui-lstudio-presets-title').textContent = mode.heading;
-    const list = PRESETS.filter(p => p.mode === state.mode);
-    gridEl.innerHTML = list.map(p => `
-      <button class="dui-lstudio-tile${p.id === state.preset ? ' dui-selected' : ''}" data-preset="${p.id}">
-        <span class="dui-lstudio-thumb" style="background:${schematicThumb(p)}">${_thumbCache.has(p.id) ? `<img alt="" src="${_thumbCache.get(p.id)}">` : ''}</span>
+    const list = allPresets().filter(p => p.mode === state.mode);
+    const thumb = (p) => `<span class="dui-lstudio-thumb" style="background:${schematicThumb(p)}">${_thumbCache.has(p.id) ? `<img alt="" src="${_thumbCache.get(p.id)}">` : ''}</span>`;
+    const nameField = (value) => `<input class="dui-lstudio-name-input" type="text" maxlength="40"
+        value="${esc(value)}" placeholder="Name this rig" aria-label="Rig name" spellcheck="false">`;
+    const tiles = list.map((p) => {
+      if (naming?.id && naming.id === p.id) {
+        return `<div class="dui-lstudio-tile dui-lstudio-naming" data-naming="${esc(p.id)}">${thumb(p)}${nameField(p.name)}</div>`;
+      }
+      const del = p.user
+        ? `<span class="dui-lstudio-del" data-del="${esc(p.id)}" role="button" aria-label="Delete ${esc(p.name)}" data-tooltip="Delete this rig">×</span>`
+        : '';
+      return `
+      <button class="dui-lstudio-tile${p.user ? ' dui-lstudio-tile-user' : ''}${p.id === state.preset ? ' dui-selected' : ''}" data-preset="${esc(p.id)}"
+        ${p.user ? 'data-tooltip="Double-click to rename"' : ''}>
+        ${thumb(p)}
         <span class="dui-lstudio-tile-text"><b>${esc(p.name)}</b><span>${esc(p.subtitle)}</span></span>
-        <span class="dui-lstudio-check">✓</span>
-      </button>`).join('');
+        <span class="dui-lstudio-check">✓</span>${del}
+      </button>`;
+    });
+    tiles.push(naming && !naming.id
+      ? `<div class="dui-lstudio-tile dui-lstudio-naming" data-naming="">${thumb({ ...stateToRig(state), id: '' })}${nameField(naming.value)}</div>`
+      : `<button class="dui-lstudio-tile dui-lstudio-save" data-act="save" data-tooltip="Save the current lights as a rig of your own">
+          <span class="dui-lstudio-plus">+</span><span>Save rig</span></button>`);
+    gridEl.innerHTML = tiles.join('');
+    if (naming) {
+      const input = gridEl.querySelector('.dui-lstudio-name-input');
+      if (input) { input.focus({ preventScroll: true }); input.select(); }
+    }
     renderDesc();
   }
 
   function renderDesc() {
-    const p = PRESETS_BY_ID[hoverPreset] || PRESETS_BY_ID[state.preset];
+    const p = findPreset(hoverPreset) || findPreset(state.preset);
     descEl.textContent = p
       ? `${p.name} · ${p.subtitle} — ${p.description}`
       : 'Custom setup — pick a rig to start from, or shape the lights above.';
@@ -888,13 +970,15 @@ export function attachLightingStudio(ui, opts = {}) {
   let thumbTimer = null;
   function queueThumbs() {
     if (thumbTimer || !_previewer) return;
-    const pending = PRESETS.filter(p => !_thumbCache.has(p.id));
-    // Current mode first so the visible grid fills in before the hidden one.
-    pending.sort((a, b) => (a.mode === state.mode ? 0 : 1) - (b.mode === state.mode ? 0 : 1));
+    // Re-read every step, so a rig saved mid-way joins the queue.
+    const pendingNow = () => allPresets()
+      .filter(p => !_thumbCache.has(p.id))
+      // Current mode first so the visible grid fills in before the hidden one.
+      .sort((a, b) => (a.mode === state.mode ? 0 : 1) - (b.mode === state.mode ? 0 : 1));
     const step = () => {
       thumbTimer = null;
       if (disposed || !_previewer) return;
-      const batch = pending.splice(0, 3);
+      const batch = pendingNow().slice(0, 3);
       for (const p of batch) {
         try {
           const canvas = _previewer.render({ ...presetToState(p), subject: 'both' });
@@ -910,7 +994,7 @@ export function attachLightingStudio(ui, opts = {}) {
           log.debug('lighting-studio', 'thumbnail failed:', e);
         }
       }
-      if (pending.length) thumbTimer = setTimeout(step, 16);
+      if (pendingNow().length) thumbTimer = setTimeout(step, 16);
       else renderPreview();            // the thumbs borrowed the renderer
     };
     thumbTimer = setTimeout(step, 30);
@@ -981,9 +1065,66 @@ export function attachLightingStudio(ui, opts = {}) {
     editLight(state.active, { gel: e.target.value }, 'custom gel', `${state.active}:gel`);
   });
 
+  /** Suggest a name that isn't taken yet in this library. */
+  function suggestName() {
+    const base = findPreset(state.preset);
+    const stem = base && !base.user ? `My ${base.name}` : 'My rig';
+    const taken = new Set(userRigs.filter(r => r.mode === state.mode).map(r => r.name.toLowerCase()));
+    if (!taken.has(stem.toLowerCase())) return stem;
+    let i = 2;
+    while (taken.has(`${stem} ${i}`.toLowerCase())) i++;
+    return `${stem} ${i}`;
+  }
+
+  function startNaming(id = null) {
+    hideCard();
+    naming = { id, value: id ? findPreset(id)?.name || '' : suggestName() };
+    renderPresets();
+  }
+
+  let finishing = false;
+  function finishNaming(keep) {
+    if (!naming || finishing) return;
+    finishing = true;
+    const input = gridEl.querySelector('.dui-lstudio-name-input');
+    const value = cleanRigName(input?.value);
+    const target = naming.id;
+    naming = null;
+    try {
+      if (keep && value) {
+        if (target) studio.renameRig(target, value);
+        else studio.saveRig(value);
+      }
+    } catch (e) {
+      log.warn('lighting-studio', e.message);
+    } finally {
+      finishing = false;
+      if (!disposed) renderPresets();
+    }
+  }
+
+  gridEl.addEventListener('keydown', (e) => {
+    if (!e.target.classList?.contains('dui-lstudio-name-input')) return;
+    // Typing a name must not trigger the panel's G / R / S / Shift+D shortcuts.
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finishNaming(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finishNaming(false); }
+  });
+  gridEl.addEventListener('focusout', (e) => {
+    if (e.target.classList?.contains('dui-lstudio-name-input')) finishNaming(true);
+  });
+
   gridEl.addEventListener('click', (e) => {
+    if (e.target.closest('.dui-lstudio-naming')) return;
+    const del = e.target.closest('[data-del]');
+    if (del) { e.stopPropagation(); studio.deleteRig(del.dataset.del); return; }
+    if (e.target.closest('[data-act="save"]')) { startNaming(); return; }
     const b = e.target.closest('[data-preset]');
     if (b) studio.applyPreset(b.dataset.preset);
+  });
+  gridEl.addEventListener('dblclick', (e) => {
+    const b = e.target.closest('.dui-lstudio-tile-user[data-preset]');
+    if (b && !e.target.closest('[data-del]')) startNaming(b.dataset.preset);
   });
   gridEl.addEventListener('pointerover', (e) => {
     const b = e.target.closest('[data-preset]');
@@ -991,8 +1132,8 @@ export function attachLightingStudio(ui, opts = {}) {
     hoverPreset = b.dataset.preset;
     renderDesc();
     clearTimeout(hoverTimer);
-    const p = PRESETS_BY_ID[hoverPreset];
-    hoverTimer = setTimeout(() => showCard(b, p), 260);
+    const p = findPreset(hoverPreset);
+    if (p) hoverTimer = setTimeout(() => showCard(b, p), 260);
   });
   gridEl.addEventListener('pointerleave', () => { hoverPreset = null; renderDesc(); hideCard(); });
   presetsEl.querySelector('[data-act="reaim"]').addEventListener('click', reaim);
@@ -1068,7 +1209,10 @@ export function attachLightingStudio(ui, opts = {}) {
   const studio = {
     folder,
     rig,
-    presets: PRESETS,
+    /** Built-in presets followed by the user's saved rigs. */
+    get presets() { return allPresets(); },
+    /** Just the user's saved rigs (plain JSON — safe to store or send). */
+    get rigs() { return exportRigs(); },
     getState: () => cloneState(state),
     /** Replace the whole state (undoable). */
     setState(next = {}, label = 'set state') {
@@ -1083,8 +1227,8 @@ export function attachLightingStudio(ui, opts = {}) {
     },
     /** Apply a preset by id. Turns the rig Live. */
     applyPreset(id) {
-      const p = PRESETS_BY_ID[id];
-      if (!p) throw new Error(`Unknown lighting preset "${id}". Known: ${PRESETS.map(x => x.id).join(', ')}`);
+      const p = findPreset(id);
+      if (!p) throw new Error(`Unknown lighting preset "${id}". Known: ${allPresets().map(x => x.id).join(', ')}`);
       if (front === null) frame = computeFrame();
       commit(p.name, (s) => {
         const next = presetToState(p, s);
@@ -1094,6 +1238,81 @@ export function attachLightingStudio(ui, opts = {}) {
       });
       return studio.getState();
     },
+    /**
+     * Save the current lights as a rig of your own, in the current library
+     * (or `mode`). Saving under a name that already exists in that library
+     * overwrites it. The saved rig becomes the selected preset. Undoable.
+     */
+    saveRig(name, { mode } = {}) {
+      const clean = cleanRigName(name);
+      if (!clean) throw new Error('A saved rig needs a name.');
+      const m = MODES.some(x => x.id === mode) ? mode : state.mode;
+      const existing = userRigs.find(r => r.mode === m && r.name.toLowerCase() === clean.toLowerCase());
+      const base = findPreset(state.preset);
+      const basedOn = existing && base?.id === existing.id ? existing.basedOn : base?.name;
+      const rig = stateToRig(state, { id: existing?.id, name: clean, mode: m, basedOn });
+      const before = userRigs;
+      const after = existing ? userRigs.map(r => (r.id === existing.id ? rig : r)) : [...userRigs, rig];
+      const prevPreset = state.preset;
+      const prevMode = state.mode;
+      const apply = (rigs, preset, mode2) => {
+        _thumbCache.delete(rig.id);         // overwritten rig → fresh thumbnail
+        setRigs(rigs);
+        uiOnly((s) => { s.preset = preset; s.mode = mode2; });
+      };
+      apply(after, rig.id, m);
+      recordOp(`save rig "${clean}"`, () => apply(before, prevPreset, prevMode), () => apply(after, rig.id, m));
+      return JSON.parse(JSON.stringify(rig));
+    },
+    /** Rename a saved rig. Undoable. */
+    renameRig(id, name) {
+      const rig = userRigs.find(r => r.id === id);
+      if (!rig) throw new Error(`No saved rig "${id}".`);
+      const clean = cleanRigName(name);
+      if (!clean) throw new Error('A saved rig needs a name.');
+      if (clean === rig.name) return JSON.parse(JSON.stringify(rig));
+      if (userRigs.some(r => r.id !== id && r.mode === rig.mode && r.name.toLowerCase() === clean.toLowerCase())) {
+        throw new Error(`There is already a rig called "${clean}".`);
+      }
+      const before = userRigs;
+      const after = userRigs.map(r => (r.id === id ? { ...r, name: clean } : r));
+      setRigs(after);
+      recordOp(`rename rig "${clean}"`, () => setRigs(before), () => setRigs(after));
+      return JSON.parse(JSON.stringify(after.find(r => r.id === id)));
+    },
+    /** Delete a saved rig. The scene keeps its current lights. Undoable. */
+    deleteRig(id) {
+      const rig = userRigs.find(r => r.id === id);
+      if (!rig) throw new Error(`No saved rig "${id}". Saved: ${userRigs.map(r => r.id).join(', ') || 'none'}`);
+      const before = userRigs;
+      const after = userRigs.filter(r => r.id !== id);
+      const wasSelected = state.preset === id;
+      const apply = (rigs, selected) => {
+        setRigs(rigs);
+        if (wasSelected) uiOnly((s) => { s.preset = selected ? id : null; });
+      };
+      hideCard();
+      apply(after, false);
+      recordOp(`delete rig "${rig.name}"`, () => apply(before, true), () => apply(after, false));
+    },
+    /**
+     * Add rigs from JSON (e.g. a teammate's exportRigs()). Entries that fail
+     * validation are skipped; a matching id is replaced. Undoable.
+     * @returns {number} how many rigs were imported
+     */
+    importRigs(list) {
+      if (!Array.isArray(list)) throw new TypeError('importRigs expects an array of rigs.');
+      const incoming = list.map(normalizeUserRig).filter(Boolean);
+      if (!incoming.length) return 0;
+      const ids = new Set(incoming.map(r => r.id));
+      const before = userRigs;
+      const after = [...userRigs.filter(r => !ids.has(r.id)), ...incoming];
+      incoming.forEach(r => _thumbCache.delete(r.id));
+      setRigs(after);
+      recordOp(`import ${incoming.length} rig${incoming.length === 1 ? '' : 's'}`, () => setRigs(before), () => setRigs(after));
+      return incoming.length;
+    },
+    exportRigs,
     /** Patch one light: { azimuth, elevation, intensity, spread, softness, kelvin, gel, gobo, reach }. */
     setLight(role, patch) {
       if (!ROLES.includes(role)) throw new Error(`Unknown light role "${role}". Use one of: ${ROLES.join(', ')}`);
@@ -1173,7 +1392,7 @@ export function attachLightingStudio(ui, opts = {}) {
         followCamera: state.followCamera,
         subject: state.enabled ? { target: frame.target, radius: frame.radius } : null,
         lights,
-        presets: PRESETS.map(p => ({ id: p.id, name: p.name, mode: p.mode, subtitle: p.subtitle, tag: p.tag })),
+        presets: allPresets().map(p => ({ id: p.id, name: p.name, mode: p.mode, subtitle: p.subtitle, tag: p.tag, user: !!p.user })),
       };
     },
     /** Subscribe to state changes. Returns an unsubscribe function. */

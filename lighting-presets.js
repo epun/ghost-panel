@@ -484,3 +484,124 @@ export function sanitizeLightPatch(patch = {}) {
   }
   return out;
 }
+
+// ─── User rigs ──────────────────────────────────────────────────────────────
+//
+// A saved rig is a preset like any other — same shape, so the grid, the hover
+// card, applyPreset() and the MCP tools treat it identically — plus
+// `user: true` and an id in its own namespace so it can never shadow a
+// built-in. Rigs come back from localStorage or a host's JSON, so everything
+// read from outside goes through normalizeUserRig().
+
+export const USER_RIG_PREFIX = 'user:';
+export const RIG_NAME_MAX = 40;
+
+const MODE_IDS = ['studio', 'cinema'];
+const HEX = /^#[0-9a-f]{6}$/i;
+
+export function isUserRigId(id) {
+  return typeof id === 'string' && id.startsWith(USER_RIG_PREFIX);
+}
+
+/** "Rembrandt variation" → "user:rembrandt-variation-k3f9". */
+export function userRigId(name, rand = Math.random) {
+  const slug = String(name).toLowerCase().normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'rig';
+  const tail = Math.floor(rand() * 36 ** 4).toString(36).padStart(4, '0');
+  return `${USER_RIG_PREFIX}${slug}-${tail}`;
+}
+
+/** Tidy a rig name: trimmed, single-spaced, bounded. Empty → null. */
+export function cleanRigName(name) {
+  const s = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, RIG_NAME_MAX);
+  return s || null;
+}
+
+/** "3 pt · Front ¾ key, High" — the tile subtitle for a saved rig. */
+export function summarizeRig(state) {
+  const k = state.lights.key;
+  return `${state.count} pt · ${azimuthZone(k.azimuth, 'key')} key, ${elevationZone(k.elevation)}`;
+}
+
+/** "magenta", "CTO", or the hex for a custom colour. */
+export function gelName(hex) {
+  const g = GELS.find(x => x.color && x.color === String(hex).toLowerCase());
+  if (!g) return hex;
+  return g.id === 'cto' || g.id === 'ctb' ? g.id.toUpperCase() : g.label.toLowerCase();
+}
+
+/** The hover-card description: every light in words, plus where it came from. */
+export function describeRig(state, basedOn) {
+  const parts = activeRoles(state.count).map((role) => {
+    const l = state.lights[role];
+    const temp = l.gel ? `${gelName(l.gel)} gel` : `${Math.round(l.kelvin)} K`;
+    const gobo = l.gobo && l.gobo !== 'none' ? `, ${l.gobo} gobo` : '';
+    return `${describeLight(role, l)} at ${Math.round(l.elevation)}°, ${spreadZone(l.spread).toLowerCase()}, ${temp}${gobo}`;
+  });
+  const from = basedOn ? `Saved from ${basedOn}. ` : '';
+  return `${from}${parts.join('; ')}.`;
+}
+
+/** Capture a lighting state as a saved rig. */
+export function stateToRig(state, { id, name, mode, basedOn, createdAt } = {}) {
+  const clean = cleanRigName(name) || 'My rig';
+  const s = cloneState(state);
+  const rig = {
+    id: id || userRigId(clean),
+    user: true,
+    mode: MODE_IDS.includes(mode) ? mode : (MODE_IDS.includes(s.mode) ? s.mode : 'studio'),
+    name: clean,
+    subtitle: summarizeRig(s),
+    tag: 'Mine',
+    description: describeRig(s, basedOn),
+    count: s.count,
+    ambient: s.ambient,
+    sky: s.sky,
+    ground: s.ground,
+    backdrop: s.backdrop,
+    basedOn: cleanRigName(basedOn),
+    createdAt: createdAt || new Date().toISOString(),
+  };
+  for (const role of ROLES) {
+    const { azimuth, elevation, intensity, spread, softness, kelvin, gel, gobo, reach } = s.lights[role];
+    rig[role] = { azimuth, elevation, intensity, spread, softness, kelvin, gel: gel ?? null, gobo: gobo || 'none', reach: reach ?? 1 };
+  }
+  return rig;
+}
+
+/**
+ * Validate a rig read from storage or a host. Returns a clean rig, or null if
+ * it can't be trusted — a corrupt entry is dropped, it never reaches a light.
+ */
+export function normalizeUserRig(raw) {
+  try {
+    if (!raw || typeof raw !== 'object' || !isUserRigId(raw.id)) return null;
+    const name = cleanRigName(raw.name);
+    if (!name || !MODE_IDS.includes(raw.mode)) return null;
+    const count = Math.round(Number(raw.count));
+    if (!(count >= 1 && count <= 3)) return null;
+    const base = defaultState();
+    for (const role of ROLES) {
+      if (!raw[role] || typeof raw[role] !== 'object') return null;
+      const patch = {};
+      for (const k of ['azimuth', 'elevation', 'intensity', 'spread', 'softness', 'kelvin', 'reach', 'gel', 'gobo']) {
+        if (raw[role][k] !== undefined) patch[k] = raw[role][k];
+      }
+      Object.assign(base.lights[role], sanitizeLightPatch(patch));
+    }
+    base.count = count;
+    const ambient = Number(raw.ambient);
+    base.ambient = Number.isFinite(ambient) ? clamp(ambient, LIMITS.ambient.min, LIMITS.ambient.max) : base.ambient;
+    for (const k of ['sky', 'ground', 'backdrop']) if (HEX.test(raw[k])) base[k] = raw[k].toLowerCase();
+    const rig = stateToRig(base, {
+      id: raw.id, name, mode: raw.mode,
+      basedOn: typeof raw.basedOn === 'string' ? raw.basedOn : undefined,
+      createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : undefined,
+    });
+    // Keep the author's own description if there is one; regenerate otherwise.
+    if (typeof raw.description === 'string' && raw.description.trim()) rig.description = raw.description.trim().slice(0, 400);
+    return rig;
+  } catch {
+    return null;
+  }
+}

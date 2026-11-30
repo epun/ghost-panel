@@ -20,8 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   step per gesture. Exposed as `ui.lightingStudio`, the `3d.lighting-studio`
   skill, and the `ghost-panel/lighting-studio` / `ghost-panel/lighting-presets`
   entry points.
+- Saved rigs in the Lighting Studio: a **+ Save rig** tile captures the current
+  lights as a preset of your own, with a rendered thumbnail and an auto-written
+  description. Saving under an existing name updates it; double-click renames,
+  hover × deletes; all three are undoable. Rigs persist per origin in
+  `localStorage` (`storageKey`, or `false` for memory only), can be shared with
+  `exportRigs()` / `importRigs()`, and a host can sync them via
+  `onRigsChange`. Corrupt stored entries are dropped, never applied.
 - MCP tools `get_lighting` and `set_lighting`, so an agent can read the rig in
   photographic terms and apply presets or edit lights as one undoable step.
+  `set_lighting` takes `save_as` to keep the result as a saved rig.
 - `format(v)` option on sliders, for readouts like `34° · Eye`.
 
 ## [0.2.0] - 2026-09-20

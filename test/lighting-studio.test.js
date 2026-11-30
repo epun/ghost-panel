@@ -6,6 +6,7 @@ import {
   kelvinToRGB, kelvinToHex, lightColorHex, lightingRatio, describeLight,
   lightPosition, anglesFromPosition, headingFrom,
   defaultState, presetToState, sanitizeLightPatch, activeRoles,
+  stateToRig, normalizeUserRig, userRigId, cleanRigName, isUserRigId,
 } from '../lighting-presets.js';
 import { attachLightingStudio, LightRig } from '../lighting-studio.js';
 import { Panel } from '../panel.js';
@@ -244,6 +245,7 @@ describe('attachLightingStudio', () => {
   let scene, camera, panel, ui, studio, sun, ambient, cube;
 
   beforeEach(() => {
+    localStorage.clear();
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera();
     camera.position.set(0, 2, 8);
@@ -276,8 +278,9 @@ describe('attachLightingStudio', () => {
     expect(studio.folder.element.classList.contains('dui-collapsed')).toBe(true);
     expect(scene.getObjectByName('Lighting Studio')).toBeUndefined();
     expect(sun.intensity).toBe(1.5);
-    expect(document.querySelectorAll('.dui-lstudio-tile').length)
+    expect(document.querySelectorAll('.dui-lstudio-tile[data-preset]').length)
       .toBe(PRESETS.filter(p => p.mode === 'studio').length);
+    expect(document.querySelector('.dui-lstudio-save')).toBeTruthy();
   });
 
   it('applies a preset: rig goes live, host lights mute, rig lights reach the outliner', () => {
@@ -449,5 +452,299 @@ describe('roles', () => {
     expect(activeRoles(1)).toEqual(['key']);
     expect(activeRoles(2)).toEqual(['key', 'fill']);
     expect(activeRoles(5)).toEqual(['key', 'fill', 'rim']);
+  });
+});
+
+// ── Saved rigs ──────────────────────────────────────────────────────────────
+
+describe('user rig data', () => {
+  it('namespaces ids so a saved rig can never shadow a built-in', () => {
+    const id = userRigId('Rembrandt', () => 0.5);
+    expect(id).toMatch(/^user:rembrandt-[0-9a-z]{4}$/);
+    expect(isUserRigId(id)).toBe(true);
+    expect(isUserRigId('rembrandt')).toBe(false);
+    expect(userRigId('  ✨  ', () => 0)).toMatch(/^user:rig-/);
+  });
+
+  it('cleans names', () => {
+    expect(cleanRigName('  Moody   key  ')).toBe('Moody key');
+    expect(cleanRigName('   ')).toBeNull();
+    expect(cleanRigName('x'.repeat(80))).toHaveLength(40);
+  });
+
+  it('captures every light and round-trips through JSON', () => {
+    const s = presetToState(PRESETS_BY_ID['cross-gelled']);
+    s.lights.rim.gobo = 'dots';
+    const rig = stateToRig(s, { name: 'Club', basedOn: 'Cross-gelled' });
+    expect(rig.user).toBe(true);
+    expect(rig.tag).toBe('Mine');
+    expect(rig.subtitle).toBe('3 pt · Front ¾ key, Eye');
+    expect(rig.description).toMatch(/^Saved from Cross-gelled\. Key · 300°/);
+    expect(rig.rim.gobo).toBe('dots');
+    const back = normalizeUserRig(JSON.parse(JSON.stringify(rig)));
+    expect(back).toEqual(rig);
+    // A saved rig applies exactly like a built-in.
+    expect(presetToState(back).lights).toEqual(presetToState(rig).lights);
+  });
+
+  it('names known gels in the description and keeps custom ones as hex', () => {
+    const s = presetToState(PRESETS_BY_ID.softbox);
+    s.lights.key.gel = GELS.find(g => g.id === 'magenta').color;
+    s.lights.fill.gel = GELS.find(g => g.id === 'cto').color;
+    s.lights.rim.gel = '#123456';
+    const d = stateToRig(s, { name: 'Gels' }).description;
+    expect(d).toContain('magenta gel');
+    expect(d).toContain('CTO gel');
+    expect(d).toContain('#123456 gel');
+  });
+
+  it('drops anything it cannot trust', () => {
+    const good = stateToRig(defaultState(), { name: 'Ok' });
+    expect(normalizeUserRig(null)).toBeNull();
+    expect(normalizeUserRig({ ...good, id: 'softbox' })).toBeNull();          // not in the user namespace
+    expect(normalizeUserRig({ ...good, mode: 'theatre' })).toBeNull();
+    expect(normalizeUserRig({ ...good, name: '' })).toBeNull();
+    expect(normalizeUserRig({ ...good, count: 7 })).toBeNull();
+    expect(normalizeUserRig({ ...good, fill: undefined })).toBeNull();
+    expect(normalizeUserRig({ ...good, key: { ...good.key, intensity: 'lots' } })).toBeNull();
+    expect(normalizeUserRig({ ...good, key: { ...good.key, gobo: 'stars' } })).toBeNull();
+    // Out-of-range numbers are clamped rather than dropped.
+    expect(normalizeUserRig({ ...good, key: { ...good.key, intensity: 999 } }).key.intensity).toBe(LIMITS.intensity.max);
+  });
+});
+
+describe('saving your own rigs', () => {
+  let scene, camera, panel, ui, studio, sun;
+  const KEY = 'ghost-panel-lighting-rigs';
+
+  function mount(opts = {}) {
+    panel = new Panel({ title: 'Inspector' });
+    const om = fakeObjectManager(scene, camera);
+    ui = { panel, objectManager: om, _undo: new UndoStack({ coalesceMs: 350 }) };
+    panel.ui = ui;
+    studio = attachLightingStudio(ui, { panel, scene, camera, ...opts });
+    return studio;
+  }
+  function unmount() {
+    studio?.dispose();
+    panel?.dispose();
+    studio = null;
+  }
+  const stored = () => JSON.parse(localStorage.getItem(KEY) || '[]');
+  const tile = (id) => document.querySelector(`.dui-lstudio-tile[data-preset="${id}"]`);
+
+  beforeEach(() => {
+    localStorage.clear();
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 2, 8);
+    sun = new THREE.DirectionalLight(0xffffff, 1.5);
+    scene.add(sun);
+    mount();
+  });
+  afterEach(() => {
+    unmount();
+    document.querySelectorAll('.dui-lstudio-card').forEach(el => el.remove());
+  });
+
+  it('saves the current lights as a selected tile in the current library', () => {
+    studio.applyPreset('rembrandt');
+    studio.setLight('key', { intensity: 6.5, gel: 'cto' });
+    const rig = studio.saveRig('Warm Rembrandt');
+
+    expect(rig.id).toMatch(/^user:warm-rembrandt-/);
+    expect(rig.mode).toBe('studio');
+    expect(rig.basedOn).toBe('Rembrandt');
+    expect(rig.key.intensity).toBe(6.5);
+    expect(studio.getState().preset).toBe(rig.id);
+    const el = tile(rig.id);
+    expect(el.classList.contains('dui-lstudio-tile-user')).toBe(true);
+    expect(el.classList.contains('dui-selected')).toBe(true);
+    expect(el.textContent).toContain('Warm Rembrandt');
+    // The Save tile always stays last.
+    expect(document.querySelector('.dui-lstudio-grid').lastElementChild.classList.contains('dui-lstudio-save')).toBe(true);
+    expect(stored().map(r => r.id)).toEqual([rig.id]);
+  });
+
+  it('applies a saved rig exactly, and survives a remount', () => {
+    studio.applyPreset('softbox');
+    studio.setLight('rim', { azimuth: 200, elevation: 22, kelvin: 3100, gobo: 'window' });
+    const rig = studio.saveRig('Window rim');
+    studio.applyPreset('split-side');
+
+    unmount();
+    mount();
+    expect(studio.presets.some(p => p.id === rig.id && p.user)).toBe(true);
+    studio.applyPreset(rig.id);
+    const rim = studio.getState().lights.rim;
+    expect([rim.azimuth, rim.elevation, rim.kelvin, rim.gobo]).toEqual([200, 22, 3100, 'window']);
+    expect(studio.getState().count).toBe(3);
+    expect(studio.getState().enabled).toBe(true);
+  });
+
+  it('overwrites a rig saved under the same name, keeping its id', () => {
+    const first = studio.saveRig('Mine');
+    studio.setLight('key', { intensity: 9 });
+    const second = studio.saveRig('mine');
+    expect(second.id).toBe(first.id);
+    expect(studio.rigs).toHaveLength(1);
+    expect(studio.rigs[0].key.intensity).toBe(9);
+  });
+
+  it('save, rename and delete are each one undo step', () => {
+    const rig = studio.saveRig('A');
+    studio.renameRig(rig.id, 'B');
+    studio.deleteRig(rig.id);
+    expect(studio.rigs).toHaveLength(0);
+    expect(stored()).toEqual([]);
+
+    ui._undo.undo();                                   // undelete
+    expect(studio.rigs.map(r => r.name)).toEqual(['B']);
+    expect(studio.getState().preset).toBe(rig.id);    // reselected
+    ui._undo.undo();                                   // unrename
+    expect(studio.rigs.map(r => r.name)).toEqual(['A']);
+    ui._undo.undo();                                   // unsave
+    expect(studio.rigs).toHaveLength(0);
+    expect(stored()).toEqual([]);
+    ui._undo.redo();
+    expect(stored().map(r => r.name)).toEqual(['A']);
+  });
+
+  it('deleting a rig leaves the scene lit as it was', () => {
+    studio.applyPreset('chiaroscuro');
+    const rig = studio.saveRig('Dark');
+    const before = studio.rig.lights.key.intensity;
+    tile(rig.id).querySelector('[data-del]').click();
+    expect(tile(rig.id)).toBeNull();
+    expect(studio.getState().enabled).toBe(true);
+    expect(studio.rig.lights.key.intensity).toBe(before);
+    expect(sun.intensity).toBe(0);
+  });
+
+  it('names a new rig inline: Enter saves, Escape cancels', () => {
+    studio.applyPreset('butterfly');
+    document.querySelector('.dui-lstudio-save').click();
+    let input = document.querySelector('.dui-lstudio-name-input');
+    expect(input.value).toBe('My Butterfly');           // suggested from the preset
+    expect(document.activeElement).toBe(input);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.querySelector('.dui-lstudio-name-input')).toBeNull();
+    expect(studio.rigs).toHaveLength(0);
+
+    document.querySelector('.dui-lstudio-save').click();
+    input = document.querySelector('.dui-lstudio-name-input');
+    input.value = 'Glam';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(studio.rigs.map(r => r.name)).toEqual(['Glam']);
+    expect(document.querySelector('.dui-lstudio-name-input')).toBeNull();
+  });
+
+  it('typing a name does not reach the panel\'s keyboard shortcuts', () => {
+    const seen = [];
+    const onKey = (e) => seen.push(e.key);
+    window.addEventListener('keydown', onKey);
+    document.querySelector('.dui-lstudio-save').click();
+    document.querySelector('.dui-lstudio-name-input')
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true }));
+    window.removeEventListener('keydown', onKey);
+    expect(seen).toEqual([]);
+  });
+
+  it('suggests a name that is not taken yet', () => {
+    studio.applyPreset('softbox');
+    studio.saveRig('My Softbox');
+    studio.applyPreset('softbox');
+    document.querySelector('.dui-lstudio-save').click();
+    expect(document.querySelector('.dui-lstudio-name-input').value).toBe('My Softbox 2');
+  });
+
+  it('renames on double-click', () => {
+    const rig = studio.saveRig('Old');
+    tile(rig.id).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    const input = document.querySelector('.dui-lstudio-name-input');
+    expect(input.value).toBe('Old');
+    input.value = 'New';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(studio.rigs.map(r => r.name)).toEqual(['New']);
+    expect(studio.rigs[0].id).toBe(rig.id);
+  });
+
+  it('refuses a rename onto another rig\'s name', () => {
+    const a = studio.saveRig('A');
+    studio.saveRig('B');
+    expect(() => studio.renameRig(a.id, 'b')).toThrow(/already a rig called/);
+  });
+
+  it('keeps each library separate', () => {
+    studio.saveRig('Studio one');
+    studio.setMode('cinema');
+    const c = studio.saveRig('Cinema one');
+    expect(c.mode).toBe('cinema');
+    expect(tile(c.id)).toBeTruthy();
+    expect(document.querySelectorAll('.dui-lstudio-tile-user')).toHaveLength(1);
+  });
+
+  it('ignores corrupt storage instead of failing to mount', () => {
+    unmount();
+    const good = stateToRig(defaultState(), { name: 'Survivor' });
+    localStorage.setItem(KEY, JSON.stringify([{ id: 'user:x', name: 'Broken', mode: 'studio', count: 2, key: { intensity: NaN } }, good, 'junk']));
+    mount();
+    expect(studio.rigs.map(r => r.name)).toEqual(['Survivor']);
+    unmount();
+    localStorage.setItem(KEY, '{not json');
+    expect(() => mount()).not.toThrow();
+    expect(studio.rigs).toEqual([]);
+  });
+
+  it('can keep rigs in memory only, and reports changes to the host', () => {
+    unmount();
+    const seen = [];
+    mount({ storageKey: false, onRigsChange: (rigs) => seen.push(rigs.map(r => r.name)) });
+    studio.saveRig('Ephemeral');
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(seen).toEqual([['Ephemeral']]);
+  });
+
+  it('exports and imports a library', () => {
+    studio.saveRig('One');
+    studio.saveRig('Two');
+    const json = studio.exportRigs();
+    unmount();
+    localStorage.clear();
+    mount();
+    expect(studio.importRigs([...json, { nope: true }])).toBe(2);
+    expect(studio.rigs.map(r => r.name)).toEqual(['One', 'Two']);
+    expect(studio.importRigs(json)).toBe(2);           // same ids replace, no duplicates
+    expect(studio.rigs).toHaveLength(2);
+    ui._undo.undo();
+    ui._undo.undo();
+    expect(studio.rigs).toHaveLength(0);
+  });
+
+  describe('over MCP', () => {
+    it('set_lighting save_as keeps the result, as one undo step with the edits', () => {
+      const d = runCommand(ui, 'set_lighting', {
+        preset: 'golden-hour', role: 'key', light: { kelvin: 2200 }, save_as: 'Late sun',
+      });
+      const saved = d.presets.find(p => p.user);
+      expect(saved).toMatchObject({ name: 'Late sun', mode: 'cinema', tag: 'Mine' });
+      expect(studio.rigs[0].key.kelvin).toBe(2200);
+      expect(ui._undo._past).toHaveLength(1);
+      runCommand(ui, 'undo');
+      expect(studio.rigs).toHaveLength(0);
+      expect(studio.getState().enabled).toBe(false);
+    });
+
+    it('applies a saved rig by its id', () => {
+      const rig = studio.saveRig('Agent pick');
+      studio.applyPreset('softbox');
+      const d = runCommand(ui, 'set_lighting', { preset: rig.id });
+      expect(d.preset).toBe(rig.id);
+    });
+
+    it('refuses an empty save_as', () => {
+      expect(() => runCommand(ui, 'set_lighting', { save_as: '   ' })).toThrow(/non-empty rig name/);
+      expect(studio.rigs).toHaveLength(0);
+    });
   });
 });

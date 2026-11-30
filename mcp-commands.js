@@ -11,7 +11,7 @@
  * through the palette. An agent's edit should be as undoable as a human's.
  */
 import { TOOLS_BY_NAME, WRITE_TOOLS } from './mcp/tools.js';
-import { sanitizeLightPatch } from './lighting-presets.js';
+import { sanitizeLightPatch, cleanRigName } from './lighting-presets.js';
 
 /** Thrown for anything the agent can fix by calling a different tool or argument. */
 export class CommandError extends Error {}
@@ -310,7 +310,7 @@ export const COMMANDS = {
 
   set_lighting(ui, args) {
     const studio = requireStudio(ui);
-    const { preset, enabled, mode, count, role, light, ambient } = args;
+    const { preset, enabled, mode, count, role, light, ambient, save_as: saveAs } = args;
     const known = studio.presets.map(p => p.id);
     // Validate everything up front so a bad field can't leave a half-applied rig.
     if (preset !== undefined && !known.includes(preset)) {
@@ -334,8 +334,11 @@ export const COMMANDS = {
     }
     if (ambient !== undefined && !num(ambient)) throw new CommandError('`ambient` must be a finite number.');
     if (enabled !== undefined && typeof enabled !== 'boolean') throw new CommandError('`enabled` must be a boolean.');
-    if ([preset, enabled, mode, count, role, light, ambient].every(v => v === undefined)) {
-      throw new CommandError('Nothing to change. Pass preset, enabled, mode, count, role/light or ambient.');
+    if (saveAs !== undefined && !cleanRigName(saveAs)) {
+      throw new CommandError('`save_as` must be a non-empty rig name.');
+    }
+    if ([preset, enabled, mode, count, role, light, ambient, saveAs].every(v => v === undefined)) {
+      throw new CommandError('Nothing to change. Pass preset, enabled, mode, count, role/light, ambient or save_as.');
     }
 
     studio.batch(preset ? `agent: ${preset}` : 'agent: lighting', (s) => {
@@ -346,6 +349,7 @@ export const COMMANDS = {
       if (role !== undefined) s.selectLight(role);
       if (light !== undefined) s.setLight(role, light);
       if (ambient !== undefined) s.setAmbient(ambient);
+      if (saveAs !== undefined) s.saveRig(saveAs);
     });
     return studio.describe();
   },

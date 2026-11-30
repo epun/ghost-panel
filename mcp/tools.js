@@ -235,7 +235,9 @@ export const TOOLS = [
       '"golden-hour", "film-noir" — get_lighting lists them all), switch the rig Live, set ' +
       'the light count, and/or edit one light by role. Angles are degrees: azimuth 0 = from ' +
       'the camera, 90 = camera right, 180 = behind the subject; elevation -30 (under) to 90 ' +
-      '(overhead). Applied in that order, as ONE undo step. Picking a preset turns the rig Live.',
+      '(overhead). `save_as` then keeps the result as one of the user\'s saved rigs. Applied ' +
+      'in that order, as ONE undo step. Picking a preset turns the rig Live. Saved rigs ' +
+      '(ids starting "user:") can be applied like any preset.',
     readOnly: false,
     inputSchema: {
       type: 'object',
@@ -262,6 +264,11 @@ export const TOOLS = [
           additionalProperties: false,
         },
         ambient: { type: 'number', minimum: 0, maximum: 1.5 },
+        save_as: {
+          type: 'string',
+          description: 'Save the resulting lights as a rig in the user\'s library, under this name. ' +
+            'Reusing a name in the same library overwrites that rig.',
+        },
       },
       additionalProperties: false,
     },

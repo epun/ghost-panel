@@ -443,6 +443,25 @@ ui.lightingStudio.describe();   // angles + names: "Rim · 200° · Back rim", k
 createGhostPanel({ scene, camera, renderer, lightingStudio: false });  // opt out
 ```
 
+**Save your own rigs.** The last tile in each library is **+ Save rig**: it
+captures every light (angles, intensity, spread, softness, Kelvin, gel, gobo,
+distance) plus the ambient as a preset of your own, with its own rendered
+thumbnail. Saving under an existing name updates that rig; double-click a saved
+tile to rename it, hover for × to delete it. Saved rigs persist per origin in
+`localStorage` and save, rename and delete are all undoable.
+
+```js
+ui.lightingStudio.saveRig('Warm Rembrandt');          // → { id: 'user:warm-rembrandt-…', … }
+ui.lightingStudio.applyPreset('user:warm-rembrandt-…');
+const json = ui.lightingStudio.exportRigs();           // share with a teammate…
+ui.lightingStudio.importRigs(json);                    // …who loads them in their panel
+
+createGhostPanel({ scene, camera, renderer, lightingStudio: {
+  storageKey: 'my-app-rigs',            // or false to keep rigs in memory only
+  onRigsChange: (rigs) => saveToProject(rigs),
+} });
+```
+
 The rig's key casts shadows only if your renderer has `shadowMap.enabled`.
 
 ### Custom exporters
@@ -627,7 +646,7 @@ Or override directly in CSS:
 | `liquidGlassScenePanel` | `false` | Same for the scene panel |
 | `scenePanel` | `false` | Add the left Outliner panel |
 | `materialsPanel` | `true` | Add the materials palette under the Outliner (Three.js hosts) |
-| `lightingStudio` | `true` | Add the Lighting Studio to the Inspector (Three.js hosts). Pass an object for options, e.g. `{ collapsed: false }` |
+| `lightingStudio` | `true` | Add the Lighting Studio to the Inspector (Three.js hosts). Pass an object for options: `collapsed`, `storageKey` (saved-rig key, `false` = memory only), `onRigsChange(rigs)` |
 | `scene` · `camera` · `renderer` · `controls` | — | Three.js handles. Trigger the 3D workflow automatically. |
 | `autoRegister` | `true` | Auto-scan and register scene objects |
 | `cameraControl` | `'auto'` | Built-in free camera. `'auto'` mounts it only when you didn't pass `controls`; `true` takes the camera on mount; `false` opts out. |
@@ -646,7 +665,7 @@ Or override directly in CSS:
 | `ui.toggleKeys` | Chords currently bound to show/hide, e.g. `['Shift+D']` |
 | `ui.cameraControl` | Free-camera handle: `enable()`, `disable()`, `toggle()`, `isActive`, `controls`. `null` when the host owns the camera or `cameraControl: false`. |
 | `ui.objectManager` | `SceneObjectManager` (Three.js) or generic `ObjectManager`. Has `register`, `select`, `remove`, `on('change' \| 'select' \| 'register' \| 'remove')`, etc. |
-| `ui.lightingStudio` | Lighting Studio handle: `applyPreset`, `setLight`, `selectLight`, `setEnabled`, `setCount`, `setMode`, `setAmbient`, `batch`, `describe`, `getState`, `onChange`, `reaim`. `null` on non-Three hosts. |
+| `ui.lightingStudio` | Lighting Studio handle: `applyPreset`, `setLight`, `selectLight`, `setEnabled`, `setCount`, `setMode`, `setAmbient`, `saveRig`, `renameRig`, `deleteRig`, `exportRigs`, `importRigs`, `rigs`, `batch`, `describe`, `getState`, `onChange`, `reaim`. `null` on non-Three hosts. |
 | `ui.materials` | Materials palette handle: `create`, `select`, `remove`, `assign`, `assignToSelection`, `getMaterials`, `setFilter`, `refresh`, `active`. `null` on non-Three hosts. |
 | `ui.refreshMaterials()` | Re-scan the scene for materials and redraw the swatches |
 | `ui.mcp` | MCP bridge handle when `attachMCPBridge()` is used: `connected`, `readOnly`, `url`, `dispose()` |
