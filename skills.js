@@ -1,4 +1,5 @@
 import { log } from './log.js';
+import { PRESETS as LIGHTING_PRESETS } from './lighting-presets.js';
 /**
  * Skills — declarative, composable units of UI + behavior.
  *
@@ -322,6 +323,41 @@ export const BUILTIN_SKILLS = [
       return { folder };
     },
     teardown: (ui, handle) => handle?.folder && ui.panel.removeFolder('Lighting'),
+  },
+  {
+    id: '3d.lighting-studio',
+    name: 'Lighting Studio',
+    category: '3D',
+    workflows: ['3d'],
+    description: 'Key / Fill / Rim rig placed by azimuth and elevation around the subject, with a top-down dial, live preview, gels, gobos and Studio / Cinema presets (Rembrandt, Rim backlit, Film noir, Golden hour, …).',
+    properties: [
+      { id: 'enabled',   type: 'boolean' },
+      { id: 'mode',      type: 'enum', options: ['studio', 'cinema'] },
+      { id: 'count',     type: 'int', min: 1, max: 3 },
+      { id: 'preset',    type: 'enum', options: LIGHTING_PRESETS.map(p => p.id) },
+      { id: 'azimuth',   type: 'number', min: 0, max: 360, unit: 'deg', per: 'light' },
+      { id: 'elevation', type: 'number', min: -30, max: 90, unit: 'deg', per: 'light' },
+      { id: 'intensity', type: 'number', min: 0, max: 12, per: 'light' },
+      { id: 'spread',    type: 'number', min: 4, max: 160, unit: 'deg', per: 'light' },
+      { id: 'softness',  type: 'number', min: 0, max: 1, per: 'light' },
+      { id: 'kelvin',    type: 'number', min: 1800, max: 12000, unit: 'K', per: 'light' },
+      { id: 'gel',       type: 'color', per: 'light' },
+      { id: 'gobo',      type: 'enum', options: ['none', 'louver', 'window', 'dapple', 'dots'], per: 'light' },
+      { id: 'ambient',   type: 'number', min: 0, max: 1.5 },
+    ],
+    detect: (ctx) => !!ctx.scene && !!ctx.renderer,
+    apply: async (ui, ctx) => {
+      // Normally already mounted by createGhostPanel — applying just opens it.
+      if (!ui.lightingStudio) {
+        const { attachLightingStudio } = await import('./lighting-studio.js');
+        attachLightingStudio(ui, { scene: ctx.scene, camera: ctx.camera, collapsed: false });
+      }
+      const studio = ui.lightingStudio;
+      if (!studio) return null;
+      studio.folder.expand();
+      return { folder: studio.folder, studio };
+    },
+    teardown: (ui, handle) => handle?.studio?.dispose?.(),
   },
   {
     id: '3d.add-object',

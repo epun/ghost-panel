@@ -99,7 +99,8 @@ const CSS = /* css */ `
 .dui-toolbar,
 .dui-demo-switcher,
 .dui-gizmo-2d,
-.dui-diag-overlay {
+.dui-diag-overlay,
+.dui-lstudio-card {
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
                'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 13px;
@@ -143,7 +144,8 @@ const CSS = /* css */ `
 .dui-toolbar *,
 .dui-demo-switcher *,
 .dui-diag-overlay *,
-.dui-augment-bar * {
+.dui-augment-bar *,
+.dui-lstudio-card * {
   font-family: inherit;
   box-sizing: border-box;
 }
@@ -5066,6 +5068,502 @@ body.dui-mat-dragging { cursor: copy; }
 :root.dui-theme-light .dui-mat-badge {
   color: hsl(240 10% 10%);
   background: hsl(0 0% 100% / 0.8);
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   Lighting Studio — Key / Fill / Rim rig, dial, preview, preset grid.
+   Container queries let the layout open up when the Inspector is widened.
+   ════════════════════════════════════════════════════════════════════════ */
+.dui-folder.dui-lstudio-folder:not(.dui-collapsed) .dui-folder-body { max-height: 3000px; }
+
+.dui-lstudio {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.dui-lstudio-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.dui-lstudio-spacer { flex: 1; }
+.dui-lstudio-sub {
+  margin-top: -3px;
+  font-size: 10px;
+  color: hsl(var(--muted-foreground, 240 5% 65%));
+}
+.dui-lstudio-subtitle {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dui-lstudio-ratio {
+  font-family: var(--dui-font-mono, ui-monospace, monospace);
+  font-size: 10px;
+  color: hsl(var(--foreground, 0 0% 98%));
+  white-space: nowrap;
+}
+
+/* Segmented controls: Studio/Cinema, 1/2/3 pt, Both/Sphere/Cube, Low/Eye/45/Top */
+.dui-lstudio-seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 6px;
+  background: hsl(var(--muted, 240 5% 15%));
+  border: 1px solid hsl(var(--border, 240 5% 18%));
+}
+.dui-lstudio-seg-full { display: flex; width: 100%; }
+.dui-lstudio-seg-full .dui-lstudio-segbtn { flex: 1; padding-left: 0; padding-right: 0; }
+.dui-lstudio-segbtn,
+.dui-lstudio-role,
+.dui-lstudio-live,
+.dui-lstudio-link {
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: hsl(var(--muted-foreground, 240 5% 65%));
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.dui-lstudio-segbtn:hover,
+.dui-lstudio-role:hover,
+.dui-lstudio-link:hover { color: hsl(var(--foreground, 0 0% 98%)); }
+.dui-lstudio-segbtn.dui-active {
+  color: hsl(var(--foreground, 0 0% 98%));
+  background: hsl(var(--background, 240 6% 9%));
+  border-color: hsl(var(--border, 240 5% 18%));
+  box-shadow: 0 1px 2px hsl(0 0% 0% / 0.25);
+}
+
+/* Live switch */
+.dui-lstudio-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-color: hsl(var(--border, 240 5% 18%));
+  background: hsl(var(--muted, 240 5% 15%));
+}
+.dui-lstudio-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: hsl(var(--muted-foreground, 240 5% 65%) / 0.5);
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+.dui-lstudio-live.dui-on {
+  color: hsl(var(--foreground, 0 0% 98%));
+  border-color: hsl(142 70% 45% / 0.55);
+  background: hsl(142 70% 45% / 0.14);
+}
+.dui-lstudio-live.dui-on .dui-lstudio-led {
+  background: hsl(142 76% 52%);
+  box-shadow: 0 0 6px hsl(142 76% 52% / 0.8);
+}
+
+/* Key / Fill / Rim chips */
+.dui-lstudio-roles { display: inline-flex; gap: 3px; }
+.dui-lstudio-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border-color: hsl(var(--border, 240 5% 18%));
+}
+.dui-lstudio-role.dui-active {
+  color: hsl(var(--primary-foreground, 240 6% 10%));
+  background: hsl(var(--primary, 0 0% 98%));
+  border-color: hsl(var(--primary, 0 0% 98%));
+}
+.dui-lstudio-role.dui-off { opacity: 0.45; }
+.dui-lstudio-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px hsl(0 0% 0% / 0.35);
+}
+
+/* Preview + dial side by side */
+.dui-lstudio-stage {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: start;
+}
+.dui-lstudio-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.dui-lstudio-preview {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid hsl(var(--border, 240 5% 18%));
+  background:
+    radial-gradient(circle at 40% 45%, hsl(240 4% 30%), hsl(240 6% 7%) 70%);
+}
+.dui-lstudio-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.dui-lstudio-preview.dui-ready .dui-lstudio-canvas { opacity: 1; }
+.dui-lstudio-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.dui-lstudio-ovdot {
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.dui-lstudio-ovdot.dui-active { stroke-width: 2.5; }
+.dui-lstudio-ovdot.dui-behind { opacity: 0.55; }
+
+.dui-lstudio-dial {
+  display: block;
+  width: 100%;
+  max-width: 150px;
+  aspect-ratio: 1;
+  margin: 0 auto;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.dui-lstudio-ring {
+  fill: hsl(var(--muted, 240 5% 15%));
+  stroke: hsl(var(--border, 240 5% 18%));
+  stroke-width: 0.02;
+}
+.dui-lstudio-ring-inner {
+  fill: none;
+  stroke-dasharray: 0.04 0.05;
+}
+.dui-lstudio-tick {
+  stroke: hsl(var(--muted-foreground, 240 5% 65%) / 0.45);
+  stroke-width: 0.018;
+}
+.dui-lstudio-cam { fill: hsl(var(--muted-foreground, 240 5% 65%)); }
+.dui-lstudio-subject {
+  fill: hsl(var(--background, 240 6% 9%));
+  stroke: hsl(var(--muted-foreground, 240 5% 65%));
+  stroke-width: 0.025;
+}
+.dui-lstudio-beam {
+  stroke: hsl(var(--muted-foreground, 240 5% 65%) / 0.6);
+  stroke-width: 0.018;
+  stroke-dasharray: 0.05 0.04;
+}
+.dui-lstudio-beam.dui-active {
+  stroke: hsl(var(--foreground, 0 0% 98%));
+  stroke-dasharray: none;
+}
+.dui-lstudio-handle { cursor: grab; }
+.dui-lstudio-handle:active { cursor: grabbing; }
+.dui-lstudio-hit { fill: transparent; }
+.dui-lstudio-knob { stroke-width: 0.04; }
+.dui-lstudio-handle.dui-active .dui-lstudio-knob {
+  stroke-width: 0.05;
+  filter: drop-shadow(0 0 0.04px hsl(0 0% 100% / 0.9));
+}
+.dui-lstudio-handle.dui-under .dui-lstudio-knob { stroke-dasharray: 0.04 0.03; }
+.dui-lstudio-caption {
+  font-size: 11px;
+  font-weight: 500;
+  text-align: center;
+  color: hsl(var(--foreground, 0 0% 98%));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Option checkboxes: labels are short phrases, give them the row */
+.dui-lstudio-folder .dui-row:has(> input[type="checkbox"]) {
+  justify-content: space-between;
+}
+.dui-lstudio-folder .dui-row:has(> input[type="checkbox"]) > label {
+  width: auto;
+  flex: 1 1 auto;
+}
+
+/* Temperature slider reads as overridden while a gel is on */
+.dui-lstudio-dimmed { opacity: 0.45; }
+
+/* Gel swatches */
+.dui-lstudio-gels {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 2px 0 8px;
+  flex-wrap: wrap;
+}
+.dui-lstudio-label {
+  font-size: 11px;
+  color: hsl(var(--muted-foreground, 240 5% 65%));
+  margin-right: 4px;
+}
+.dui-lstudio-gel {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid hsl(0 0% 0% / 0.35);
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.dui-lstudio-gel:hover { transform: scale(1.12); }
+.dui-lstudio-gel.dui-active {
+  box-shadow: 0 0 0 2px hsl(var(--background, 240 6% 9%)), 0 0 0 3px hsl(var(--foreground, 0 0% 98%));
+}
+.dui-lstudio-gel-none {
+  background:
+    linear-gradient(135deg, transparent 45%, hsl(0 72% 60%) 45% 55%, transparent 55%),
+    hsl(var(--muted, 240 5% 15%));
+}
+.dui-lstudio-gel-custom {
+  background: conic-gradient(#ff4a4a, #ffe08a, #62ff8a, #3fd9ff, #8f6bff, #ff4fd8, #ff4a4a);
+}
+.dui-lstudio-gel-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+
+/* Preset library */
+.dui-lstudio-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+.dui-lstudio-presets-head {
+  display: flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: hsl(var(--foreground, 0 0% 98%));
+}
+.dui-lstudio-link { padding: 3px 4px; font-size: 10px; }
+.dui-lstudio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 6px;
+}
+.dui-lstudio-tile {
+  position: relative;
+  display: block;
+  padding: 0;
+  aspect-ratio: 4 / 3;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid hsl(var(--border, 240 5% 18%));
+  background: hsl(var(--muted, 240 5% 15%));
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, transform 0.12s ease;
+}
+.dui-lstudio-tile:hover {
+  border-color: hsl(var(--muted-foreground, 240 5% 65%));
+  transform: translateY(-1px);
+}
+.dui-lstudio-tile.dui-selected {
+  border-color: hsl(142 70% 50%);
+  box-shadow: 0 0 0 1px hsl(142 70% 50%);
+}
+.dui-lstudio-thumb {
+  position: absolute;
+  inset: 0;
+}
+.dui-lstudio-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.dui-lstudio-tile-text {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 14px 6px 5px;
+  background: linear-gradient(to top, hsl(0 0% 0% / 0.78), transparent);
+  color: #fff;
+}
+.dui-lstudio-tile-text b {
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dui-lstudio-tile-text span {
+  font-size: 9px;
+  opacity: 0.78;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dui-lstudio-check {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+  color: hsl(142 80% 12%);
+  background: hsl(142 70% 55%);
+}
+.dui-lstudio-tile.dui-selected .dui-lstudio-check { display: block; }
+
+/* Saved rigs: the + Save tile, a delete cross on hover, inline naming */
+.dui-lstudio-save {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 10.5px;
+  color: hsl(var(--muted-foreground, 240 5% 65%));
+  background: transparent;
+  border-style: dashed;
+}
+.dui-lstudio-save:hover { color: hsl(var(--foreground, 0 0% 98%)); }
+.dui-lstudio-plus {
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 300;
+}
+.dui-lstudio-del {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 15px;
+  text-align: center;
+  color: #fff;
+  background: hsl(0 0% 0% / 0.6);
+  cursor: pointer;
+}
+.dui-lstudio-del:hover { background: hsl(0 72% 50%); }
+.dui-lstudio-tile-user:hover .dui-lstudio-del,
+.dui-lstudio-tile-user:focus-visible .dui-lstudio-del { display: block; }
+.dui-lstudio-naming {
+  cursor: default;
+  border-color: hsl(var(--foreground, 0 0% 98%) / 0.6);
+}
+.dui-lstudio-naming:hover { transform: none; }
+.dui-lstudio-name-input {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  height: 22px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 10.5px;
+  color: hsl(var(--foreground, 0 0% 98%));
+  background: hsl(var(--background, 240 6% 9%) / 0.92);
+  border: 1px solid hsl(var(--border, 240 5% 18%));
+  border-radius: 4px;
+  outline: none;
+}
+.dui-lstudio-name-input:focus { border-color: hsl(var(--ring, 240 5% 65%)); }
+.dui-lstudio-desc {
+  min-height: 30px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: hsl(var(--muted-foreground, 240 5% 65%));
+  background: hsl(var(--muted, 240 5% 15%));
+  border: 1px solid hsl(var(--border, 240 5% 18%));
+}
+
+/* Hover card — body-mounted, so it is in the style isolation lists above */
+.dui-lstudio-card {
+  position: fixed;
+  z-index: 100001;
+  width: 260px;
+  padding: 8px;
+  border-radius: 10px;
+  color: hsl(0 0% 98%);
+  background: hsl(240 6% 9% / 0.97);
+  border: 1px solid hsl(0 0% 100% / 0.12);
+  box-shadow: 0 18px 40px hsl(240 10% 3% / 0.55);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+.dui-lstudio-card.dui-visible { opacity: 1; transform: none; }
+.dui-lstudio-card-img {
+  aspect-ratio: 4 / 3;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.dui-lstudio-card-img img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.dui-lstudio-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 2px 4px;
+  font-size: 12px;
+}
+.dui-lstudio-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  border: 1px solid hsl(0 0% 100% / 0.22);
+  color: hsl(240 5% 80%);
+}
+.dui-lstudio-card p {
+  margin: 0 2px 2px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: hsl(240 5% 72%);
+}
+
+@container (min-width: 440px) {
+  .dui-lstudio-stage { grid-template-columns: 1.4fr 1fr; }
+  .dui-lstudio-dial { max-width: 200px; }
+}
+
+/* Light theme */
+:root.dui-theme-light .dui-lstudio-preview {
+  background: radial-gradient(circle at 40% 45%, hsl(240 5% 70%), hsl(240 5% 40%) 70%);
 }
 `;
 

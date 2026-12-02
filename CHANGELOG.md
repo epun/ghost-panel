@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Lighting Studio** in the Inspector (Three.js hosts, `lightingStudio` option,
+  on by default, collapsed). A Key / Fill / Rim rig placed by azimuth and
+  elevation around the subject, with a draggable top-down dial, an offscreen
+  live preview (key sphere + cube), beam spread, softness, intensity, Kelvin
+  colour temperature, gels and projected gobos. 13 Studio rigs and 13 Cinema
+  looks with rendered thumbnails, hover cards and descriptions. The rig touches
+  the scene only while Live; it mutes and later restores the host's own lights,
+  registers its lights in the Outliner, adopts gizmo edits, and records one undo
+  step per gesture. Exposed as `ui.lightingStudio`, the `3d.lighting-studio`
+  skill, and the `ghost-panel/lighting-studio` / `ghost-panel/lighting-presets`
+  entry points.
+- Saved rigs in the Lighting Studio: a **+ Save rig** tile captures the current
+  lights as a preset of your own, with a rendered thumbnail and an auto-written
+  description. Saving under an existing name updates it; double-click renames,
+  hover × deletes; all three are undoable. Rigs persist per origin in
+  `localStorage` (`storageKey`, or `false` for memory only), can be shared with
+  `exportRigs()` / `importRigs()`, and a host can sync them via
+  `onRigsChange`. Corrupt stored entries are dropped, never applied.
+- MCP tools `get_lighting` and `set_lighting`, so an agent can read the rig in
+  photographic terms and apply presets or edit lights as one undoable step.
+  `set_lighting` takes `save_as` to keep the result as a saved rig.
+- `format(v)` option on sliders, for readouts like `34° · Eye`.
+
 ## [0.2.0] - 2026-09-20
 
 First release published to npm. Everything below shipped since the v0.1.0

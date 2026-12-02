@@ -198,7 +198,7 @@ describe('the confirm() veto gates writes only', () => {
   it('lists the mutating tools a host would be asked to approve', () => {
     expect(WRITE_TOOLS).toEqual([
       'select_object', 'set_transform', 'set_control', 'apply_skill',
-      'assign_material', 'set_camera', 'focus_object', 'undo', 'redo',
+      'assign_material', 'set_camera', 'focus_object', 'set_lighting', 'undo', 'redo',
     ]);
   });
 });

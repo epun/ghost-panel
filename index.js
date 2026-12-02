@@ -35,6 +35,7 @@ import { createGizmoSystem } from './gizmos.js';
 import { attachContextualInspector } from './contextual.js';
 import { attachMaterialsPalette } from './materials.js';
 import { attachCameraControl } from './camera-control.js';
+import { attachLightingStudio } from './lighting-studio.js';
 import { ModalTransform, Modal2DTransform } from './modal-transform.js';
 import { Gizmo2D } from './gizmo-2d.js';
 import { UndoStack } from './undo-stack.js';
@@ -265,6 +266,10 @@ export function createGhostPanel(opts = {}) {
     // mounted under the Outliner. Three.js hosts only (it needs a scene to
     // walk and a canvas to drop onto). Pass false to leave it out.
     materialsPanel = true,
+    // Lighting Studio — a Key / Fill / Rim rig with a top-down dial, live
+    // preview and Studio / Cinema presets, mounted collapsed in the Inspector.
+    // Three.js hosts only. Pass false to leave it out.
+    lightingStudio = true,
   } = opts;
 
   if (logLevel != null) log.setLevel(logLevel);
@@ -471,6 +476,8 @@ export function createGhostPanel(opts = {}) {
     if (cameraFolder && panel.isVisible()) cameraFolder.update();
     // Damping + the "host is overwriting the camera" detector both need a tick.
     ui?.cameraControl?.update();
+    // Follows the selection / camera and adopts gizmo edits to rig lights.
+    ui?.lightingStudio?.update();
     syncFolderVisibility();
   }
   function syncFolderVisibility() {
@@ -612,6 +619,9 @@ export function createGhostPanel(opts = {}) {
     loadJSONFile,
     // Cleanup
     dispose: () => {
+      // Before the panels and object manager go: the studio restores muted
+      // host lights and unregisters its own from the outliner on the way out.
+      ui.lightingStudio?.dispose();
       panel.dispose();
       leftPanel?.dispose();
       objectManager?.dispose();
@@ -750,6 +760,21 @@ export function createGhostPanel(opts = {}) {
   if (objectManager) {
     try { ui._contextualInspector = attachContextualInspector(ui); }
     catch (e) { log.error('index', 'attachContextualInspector failed:', e); }
+  }
+
+  // ── Lighting Studio (Inspector) ─────────────────────────────────────────
+  // Collapsed until opened; it adds nothing to the scene until the rig goes
+  // Live, and only spins up its preview renderer once the folder is expanded.
+  if (scene && camera && renderer && objectManager && lightingStudio) {
+    try {
+      attachLightingStudio(ui, {
+        panel,
+        scene, camera,
+        ...(typeof lightingStudio === 'object' ? lightingStudio : {}),
+      });
+    } catch (e) {
+      log.error('index', 'attachLightingStudio failed:', e);
+    }
   }
 
   // ── Free camera ───────────────────────────────────────────────────────
@@ -1266,6 +1291,7 @@ export { Folder } from './folder.js';
 export * as controls from './controls.js';
 export { SceneObjectManager, addSceneObjectsFolder, addCameraFolder, autoRegisterScene } from './three-extensions.js';
 export { attachCameraControl } from './camera-control.js';
+export { attachLightingStudio, LightRig, PRESETS as LIGHTING_PRESETS } from './lighting-studio.js';
 export { createGizmoSystem, gizmoFactories } from './gizmos.js';
 export { attachMaterialsPalette, assignMaterial, collectSceneMaterials,
          materialLabel, materialSignature, slotForIntersection, groupIndexForFace,

@@ -96,6 +96,17 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
+    name: 'get_lighting',
+    title: 'Get studio lighting',
+    description:
+      'The Lighting Studio rig: whether it is Live, the light count, and for each of key / ' +
+      'fill / rim its azimuth, elevation, intensity, spread, softness, Kelvin, gel and gobo — ' +
+      'plus the photographer\'s name for each (e.g. "Rim · 162° · Back rim", "Eye", "Spot"), ' +
+      'the key:fill ratio, and every preset id with its mood tag.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'screenshot',
     title: 'Screenshot the viewport',
     description:
@@ -213,6 +224,52 @@ export const TOOLS = [
       type: 'object',
       properties: { name: objectName },
       required: ['name'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'set_lighting',
+    title: 'Set studio lighting',
+    description:
+      'Drive the Lighting Studio. Apply a preset by id (e.g. "rembrandt", "rim-backlit", ' +
+      '"golden-hour", "film-noir" — get_lighting lists them all), switch the rig Live, set ' +
+      'the light count, and/or edit one light by role. Angles are degrees: azimuth 0 = from ' +
+      'the camera, 90 = camera right, 180 = behind the subject; elevation -30 (under) to 90 ' +
+      '(overhead). `save_as` then keeps the result as one of the user\'s saved rigs. Applied ' +
+      'in that order, as ONE undo step. Picking a preset turns the rig Live. Saved rigs ' +
+      '(ids starting "user:") can be applied like any preset.',
+    readOnly: false,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        preset: { type: 'string', description: 'Preset id from get_lighting.' },
+        enabled: { type: 'boolean', description: 'Live: true drives the scene, false restores the host lights.' },
+        mode: { type: 'string', enum: ['studio', 'cinema'], description: 'Which preset library the panel shows.' },
+        count: { type: 'integer', minimum: 1, maximum: 3, description: '1 = key, 2 = key + fill, 3 = key + fill + rim.' },
+        role: { type: 'string', enum: ['key', 'fill', 'rim'], description: 'The light `light` edits. Required with `light`.' },
+        light: {
+          type: 'object',
+          description: 'Fields to change on `role`. Out-of-range numbers are clamped; non-numbers are refused.',
+          properties: {
+            azimuth: { type: 'number', description: 'Degrees around the subject, 0–360.' },
+            elevation: { type: 'number', minimum: -30, maximum: 90 },
+            intensity: { type: 'number', minimum: 0, maximum: 12 },
+            spread: { type: 'number', minimum: 4, maximum: 160, description: 'Full beam angle in degrees.' },
+            softness: { type: 'number', minimum: 0, maximum: 1 },
+            kelvin: { type: 'number', minimum: 1800, maximum: 12000 },
+            reach: { type: 'number', minimum: 0.4, maximum: 3, description: 'Distance multiplier.' },
+            gel: { type: ['string', 'null'], description: '#rrggbb, a gel id (cto, ctb, straw, cyan, green, magenta, red), or null.' },
+            gobo: { type: 'string', enum: ['none', 'louver', 'window', 'dapple', 'dots'] },
+          },
+          additionalProperties: false,
+        },
+        ambient: { type: 'number', minimum: 0, maximum: 1.5 },
+        save_as: {
+          type: 'string',
+          description: 'Save the resulting lights as a rig in the user\'s library, under this name. ' +
+            'Reusing a name in the same library overwrites that rig.',
+        },
+      },
       additionalProperties: false,
     },
   },
