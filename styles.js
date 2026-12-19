@@ -2131,6 +2131,290 @@ const CSS = /* css */ `
   box-shadow: 0 0 8px hsl(var(--primary) / 0.6);
 }
 
+/* ── RANGE (dual-handle) ── */
+.dui-range-row { padding: 4px 0; }
+.dui-range-bar {
+  position: relative;
+  height: 26px;
+  background: hsl(var(--muted));
+  border: 1px solid hsl(var(--border));
+  border-radius: 4px;
+  cursor: pointer;
+  touch-action: none;
+}
+.dui-range-band {
+  position: absolute;
+  top: 0; bottom: 0;
+  background: hsl(var(--primary) / 0.25);
+  cursor: grab;
+}
+.dui-range-handle {
+  position: absolute;
+  top: 50%;
+  width: 12px; height: 18px;
+  background: hsl(var(--primary));
+  border: 2px solid hsl(var(--background));
+  border-radius: 3px;
+  transform: translate(-50%, -50%);
+  cursor: ew-resize;
+  box-shadow: 0 0 6px hsl(var(--primary) / 0.5);
+}
+.dui-range-value {
+  display: block;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: hsl(var(--muted-foreground));
+  text-align: right;
+}
+
+/* ── ANGLE ── */
+.dui-angle-row { padding: 4px 0; }
+.dui-angle-wrap { display: flex; align-items: center; gap: 12px; }
+.dui-angle-svg {
+  cursor: grab;
+  user-select: none;
+  flex-shrink: 0;
+  touch-action: none;
+}
+.dui-angle-svg.dui-angle-dragging { cursor: grabbing; }
+.dui-angle-ring {
+  stroke: hsl(var(--muted));
+  stroke-width: 3;
+  opacity: 0.7;
+}
+.dui-angle-hand {
+  stroke: hsl(var(--primary));
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.dui-angle-hub { fill: hsl(var(--primary)); }
+.dui-angle-value {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 500;
+  color: hsl(var(--foreground));
+}
+
+/* ── SEED ── */
+.dui-seed-row {}
+.dui-seed {
+  display: flex; align-items: center; gap: 6px;
+}
+.dui-seed-input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  background: hsl(var(--muted));
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  color: hsl(var(--foreground));
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  padding: 0 8px;
+}
+.dui-seed-roll {
+  flex-shrink: 0;
+  width: 26px; height: 26px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: hsl(var(--secondary));
+  color: hsl(var(--secondary-foreground));
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s ease;
+}
+.dui-seed-roll:hover { background: hsl(var(--accent)); }
+.dui-seed-roll svg { width: 14px; height: 14px; }
+
+/* ── MONITOR ── */
+.dui-monitor-row { padding: 4px 0; }
+.dui-monitor {
+  display: flex; align-items: center; gap: 8px;
+}
+.dui-monitor-svg {
+  flex: 1;
+  height: 34px;
+  background: hsl(0 0% 100% / 0.03);
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+}
+.dui-monitor-line {
+  stroke: hsl(var(--primary));
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.dui-monitor-area {
+  fill: hsl(var(--primary) / 0.15);
+}
+.dui-monitor-value {
+  flex-shrink: 0;
+  width: 56px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: hsl(var(--foreground));
+}
+
+/* ── SPRING ── */
+.dui-spring-row { padding: 4px 0; }
+.dui-spring-svg {
+  background: hsl(0 0% 100% / 0.03);
+  border: 1px solid hsl(0 0% 100% / 0.08);
+  border-radius: 8px;
+  display: block;
+}
+.dui-spring-target {
+  stroke: hsl(0 0% 100% / 0.2);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+.dui-spring-path {
+  stroke: hsl(var(--primary));
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.dui-spring-fields {
+  display: flex;
+  gap: 12px;
+  margin-top: 6px;
+}
+.dui-spring-field {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: hsl(var(--muted-foreground));
+}
+.dui-spring-field-label { flex-shrink: 0; }
+.dui-spring-input { flex: 1; min-width: 0; accent-color: hsl(var(--primary)); }
+.dui-spring-num {
+  flex-shrink: 0;
+  width: 30px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--foreground));
+}
+
+/* ── ANCHOR ── */
+.dui-anchor-row { padding: 4px 0; }
+.dui-anchor {
+  position: relative;
+  background: hsl(var(--muted) / 0.4);
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  cursor: crosshair;
+  margin: 4px 0;
+  touch-action: none;
+}
+.dui-anchor-dot {
+  position: absolute;
+  width: 6px; height: 6px;
+  background: hsl(var(--muted-foreground));
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  opacity: 0.5;
+  pointer-events: auto;
+}
+.dui-anchor-dot:hover { opacity: 0.9; }
+.dui-anchor-dot-active { background: hsl(var(--primary)); opacity: 1; }
+.dui-anchor-handle {
+  position: absolute;
+  width: 12px; height: 12px;
+  background: hsl(var(--primary));
+  border: 2px solid hsl(var(--background));
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  box-shadow: 0 0 8px hsl(var(--primary) / 0.6);
+}
+.dui-anchor-value {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: hsl(var(--muted-foreground));
+}
+
+/* ── GRADIENT ── */
+.dui-gradient-row { padding: 4px 0; }
+.dui-gradient-bar {
+  position: relative;
+  height: 26px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 4px;
+  cursor: copy;
+  touch-action: none;
+}
+.dui-gradient-stops {
+  position: absolute;
+  inset: 0;
+}
+.dui-gradient-stop {
+  position: absolute;
+  top: 50%;
+  width: 12px; height: 18px;
+  border: 2px solid hsl(var(--background));
+  border-radius: 3px;
+  transform: translate(-50%, -50%);
+  cursor: ew-resize;
+  box-shadow: 0 0 0 1px hsl(0 0% 0% / 0.4);
+}
+.dui-gradient-stop-sel {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 1px;
+}
+.dui-gradient-ctl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.dui-gradient-color {
+  width: 28px; height: 26px;
+  padding: 0;
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+.dui-gradient-remove {
+  width: 26px; height: 26px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: hsl(var(--secondary));
+  color: hsl(var(--secondary-foreground));
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 0;
+}
+.dui-gradient-remove:hover:not(:disabled) { background: hsl(var(--accent)); }
+.dui-gradient-remove:disabled { opacity: 0.4; cursor: default; }
+.dui-gradient-remove svg { width: 13px; height: 13px; }
+.dui-gradient-angle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: 11px;
+  color: hsl(var(--muted-foreground));
+}
+.dui-gradient-angle-input {
+  width: 48px;
+  height: 26px;
+  background: hsl(var(--muted));
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  color: hsl(var(--foreground));
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  padding: 0 6px;
+}
+
 /* Liquid Glass intentionally does NOT override dialkit / curve /
    timeline / stepper / xypad styles. Liquid Glass is a panel-SURFACE
    treatment (frosted background, blur, bigger radius) — controls

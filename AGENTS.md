@@ -188,7 +188,9 @@ When generating a new skill, the agent MUST:
 - Implement `teardown(ui, handle)` that cleans up any DOM / scene mutations
 - Use only the public Folder API (`addSlider`, `addColor`, `addCheckbox`,
   `addButton`, `addSelect`, `addText`, `addFile`, `addVec3`, `addDial`,
-  `addCurveEditor`, `addTimeline`, `addStepper`, `addXYPad`)
+  `addCurveEditor`, `addTimeline`, `addStepper`, `addXYPad`, `addRange`,
+  `addAngle`, `addSeed`, `addMonitor`, `addSpring`, `addAnchor`,
+  `addGradient`)
 - Avoid global state — store handles on the returned object
 
 ## Conventional property `type` values
