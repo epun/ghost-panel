@@ -6,6 +6,8 @@ import {
 } from './controls.js';
 import {
   createDial, createCurveEditor, createTimeline, createStepper, createXYPad,
+  createRange, createAngle, createSeed, createMonitor, createSpring,
+  createAnchor, createGradient,
 } from './dialkit.js';
 
 /**
@@ -403,6 +405,52 @@ export class Folder {
   addXYPad(label, opts = {}) {
     const w = this._wrapOnChange(label, opts);
     return this._add(opts.id || label, this._bindUndo(w, createXYPad(label, w)));
+  }
+
+  /** Dual-handle range slider. opts: { min, max, step, value: [lo,hi], suffix, onChange, id } */
+  addRange(label, opts = {}) {
+    const w = this._wrapOnChange(label, opts);
+    return this._add(opts.id || label, this._bindUndo(w, createRange(label, w)));
+  }
+
+  /** Rotary angle picker in degrees (Shift snaps). opts: { value, snap, size, onChange, id } */
+  addAngle(label, opts = {}) {
+    const w = this._wrapOnChange(label, opts);
+    return this._add(opts.id || label, this._bindUndo(w, createAngle(label, w)));
+  }
+
+  /** Integer seed field with a roll button. opts: { value, min, max, onChange, id } */
+  addSeed(label, opts = {}) {
+    const w = this._wrapOnChange(label, opts);
+    return this._add(opts.id || label, this._bindUndo(w, createSeed(label, w)));
+  }
+
+  /**
+   * Read-only live sparkline. opts: { sample: () => number, min, max, interval,
+   * history, suffix, precision, id }. Not undoable (read-only), so it skips the
+   * onChange wrapper — like addInfo.
+   */
+  addMonitor(label, opts = {}) {
+    return this._add(opts.id || label, createMonitor(label, opts));
+  }
+
+  /** Physics spring editor (duration + bounce) with live preview.
+   *  opts: { value: { duration, bounce }, height, onChange, id } */
+  addSpring(label, opts = {}) {
+    const w = this._wrapOnChange(label, opts);
+    return this._add(opts.id || label, this._bindUndo(w, createSpring(label, w)));
+  }
+
+  /** Transform-origin / 9-point anchor picker. opts: { value: {x,y}, size, onChange, id } */
+  addAnchor(label, opts = {}) {
+    const w = this._wrapOnChange(label, opts);
+    return this._add(opts.id || label, this._bindUndo(w, createAnchor(label, w)));
+  }
+
+  /** Multi-stop linear-gradient editor. opts: { value: { angle, stops }, onChange, id } */
+  addGradient(label, opts = {}) {
+    const w = this._wrapOnChange(label, opts);
+    return this._add(opts.id || label, this._bindUndo(w, createGradient(label, w)));
   }
 
   /** Blender-style Vec3 — three stacked dui-bfield rows (X / Y / Z). */

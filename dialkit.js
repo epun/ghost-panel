@@ -11,6 +11,13 @@
  *   - createTimeline    — scrubber with play/pause + loop + onUpdate(time)
  *   - createStepper     — discrete +/- buttons for ints / enums
  *   - createXYPad       — 2D position field (e.g. mouse-look or audio pan)
+ *   - createRange       — dual-handle [min, max] band slider
+ *   - createAngle       — rotary degree picker (Shift snaps to 15°)
+ *   - createSeed        — integer field with a "roll" randomize button
+ *   - createMonitor     — read-only live sparkline of a sampled value
+ *   - createSpring      — physics spring editor (duration + bounce) with preview
+ *   - createAnchor      — transform-origin / 9-point position picker
+ *   - createGradient    — multi-stop linear-gradient editor
  */
 
 import { icons } from './icons.js';
@@ -19,6 +26,37 @@ import { clamp } from './utils.js';
 // ─── Math utils ──────────────────────────────────────────────────────────
 const lerp  = (a, b, t)   => a + (b - a) * t;
 const tau   = Math.PI * 2;
+
+/** Number of decimal places implied by a step value (e.g. 0.01 → 2). */
+function decimalsFor(step) {
+  const str = String(step);
+  const i = str.indexOf('.');
+  return i < 0 ? 0 : str.length - i - 1;
+}
+
+/** Coerce any CSS color string to a `#rrggbb` hex a native color input accepts.
+ *  Handles #rgb / #rrggbb and falls back to black for anything exotic. */
+function hexNormalize(c) {
+  if (typeof c !== 'string') return '#000000';
+  let s = c.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toLowerCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+    return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toLowerCase();
+  }
+  return '#000000';
+}
+
+/** Linear-interpolate two hex colors in sRGB. t in [0,1]. */
+function hexLerp(a, b, t) {
+  const pa = hexNormalize(a), pb = hexNormalize(b);
+  const na = parseInt(pa.slice(1), 16), nb = parseInt(pb.slice(1), 16);
+  const ar = (na >> 16) & 255, ag = (na >> 8) & 255, ab = na & 255;
+  const br = (nb >> 16) & 255, bg = (nb >> 8) & 255, bb = nb & 255;
+  const r = Math.round(lerp(ar, br, t));
+  const g = Math.round(lerp(ag, bg, t));
+  const bl = Math.round(lerp(ab, bb, t));
+  return '#' + [r, g, bl].map(v => v.toString(16).padStart(2, '0')).join('');
+}
 
 function rowEl(label, tooltip) {
   const el = document.createElement('div');
@@ -118,11 +156,6 @@ export function createDial(label, opts = {}) {
     return lerp(min, max, t);
   }
 
-  function decimalsFor(s) {
-    const str = String(s);
-    const i = str.indexOf('.');
-    return i < 0 ? 0 : str.length - i - 1;
-  }
   const decimals = decimalsFor(step);
 
   function update(fire = true) {
@@ -644,6 +677,712 @@ export function createXYPad(label, opts = {}) {
     element: wrap,
     getValue: () => ({ ...current }),
     setValue: (v) => { current = { ...v }; update(false); },
+    dispose: () => wrap.remove(),
+  };
+}
+
+// ─── RANGE ─────────────────────────────────────────────────────────────────
+/**
+ * Dual-handle range slider. Drag either handle, or grab the band between them
+ * to move both ends together. Clicking the empty track moves the nearest
+ * handle. Value is a `[lo, hi]` tuple kept sorted (lo ≤ hi).
+ *
+ * opts: { min, max, step, value: [lo, hi], onChange, tooltip, suffix }
+ */
+export function createRange(label, opts = {}) {
+  const {
+    min = 0, max = 1, step = 0.01,
+    value = [min, max],
+    onChange = () => {}, tooltip, suffix = '',
+  } = opts;
+
+  const wrap = rowEl(label, tooltip);
+  wrap.classList.add('dui-range-row');
+
+  const bar = document.createElement('div');
+  bar.className = 'dui-range-bar';
+  const band = document.createElement('div');
+  band.className = 'dui-range-band';
+  const hLo = document.createElement('div');
+  hLo.className = 'dui-range-handle dui-range-lo';
+  const hHi = document.createElement('div');
+  hHi.className = 'dui-range-handle dui-range-hi';
+  bar.appendChild(band); bar.appendChild(hLo); bar.appendChild(hHi);
+
+  const valEl = document.createElement('span');
+  valEl.className = 'dui-range-value';
+  wrap.appendChild(bar); wrap.appendChild(valEl);
+
+  const decimals = decimalsFor(step);
+  const snap = (v) => Math.round(v / step) * step;
+  const pct  = (v) => ((v - min) / (max - min || 1)) * 100;
+
+  let lo = clamp(value[0], min, max);
+  let hi = clamp(value[1], min, max);
+  if (lo > hi) { const t = lo; lo = hi; hi = t; }
+
+  function render(fire = true) {
+    lo = clamp(snap(lo), min, max);
+    hi = clamp(snap(hi), min, max);
+    if (lo > hi) { const t = lo; lo = hi; hi = t; }
+    const a = pct(lo), b = pct(hi);
+    band.style.left = `${a}%`;
+    band.style.width = `${b - a}%`;
+    hLo.style.left = `${a}%`;
+    hHi.style.left = `${b}%`;
+    valEl.textContent = `${lo.toFixed(decimals)}${suffix} – ${hi.toFixed(decimals)}${suffix}`;
+    if (fire) onChange([lo, hi]);
+  }
+  render(false);
+
+  const valueAt = (clientX) => {
+    const r = bar.getBoundingClientRect();
+    const t = clamp((clientX - r.left) / (r.width || 1), 0, 1);
+    return min + t * (max - min);
+  };
+
+  let mode = null, startX = 0, startLo = 0, startHi = 0;
+  bar.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    bar.setPointerCapture?.(e.pointerId);
+    if      (e.target === hLo)  mode = 'lo';
+    else if (e.target === hHi)  mode = 'hi';
+    else if (e.target === band) mode = 'band';
+    else {
+      const v = valueAt(e.clientX);
+      if (Math.abs(v - lo) <= Math.abs(v - hi)) { lo = v; mode = 'lo'; }
+      else { hi = v; mode = 'hi'; }
+    }
+    startX = e.clientX; startLo = lo; startHi = hi;
+    render();
+  });
+  bar.addEventListener('pointermove', (e) => {
+    if (!mode) return;
+    if (mode === 'band') {
+      const r = bar.getBoundingClientRect();
+      const dv = ((e.clientX - startX) / (r.width || 1)) * (max - min);
+      const w = startHi - startLo;
+      let nlo = startLo + dv, nhi = startHi + dv;
+      if (nlo < min) { nlo = min; nhi = min + w; }
+      if (nhi > max) { nhi = max; nlo = max - w; }
+      lo = nlo; hi = nhi; render();
+    } else if (mode === 'lo') {
+      lo = Math.min(valueAt(e.clientX), hi); render();
+    } else if (mode === 'hi') {
+      hi = Math.max(valueAt(e.clientX), lo); render();
+    }
+  });
+  const end = (e) => { mode = null; try { bar.releasePointerCapture?.(e.pointerId); } catch {} };
+  bar.addEventListener('pointerup', end);
+  bar.addEventListener('pointercancel', end);
+
+  return {
+    element: wrap,
+    getValue: () => [lo, hi],
+    setValue: (v) => { lo = clamp(v[0], min, max); hi = clamp(v[1], min, max); render(false); },
+    dispose: () => wrap.remove(),
+  };
+}
+
+// ─── ANGLE ───────────────────────────────────────────────────────────────
+/**
+ * Rotary angle picker in degrees. Drag around the circle to set the angle;
+ * hold Shift to snap to `snap`° increments (default 15°). 0° points up.
+ *
+ * opts: { value (deg), onChange, tooltip, size, snap }
+ */
+export function createAngle(label, opts = {}) {
+  const {
+    value = 0, onChange = () => {}, tooltip, size = 56, snap = 15,
+  } = opts;
+
+  const wrap = rowEl(label, tooltip);
+  wrap.classList.add('dui-angle-row');
+
+  const right = document.createElement('div');
+  right.className = 'dui-angle-wrap';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const r = size / 2, inset = 6, trackR = r - inset;
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('width', size); svg.setAttribute('height', size);
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  svg.classList.add('dui-angle-svg');
+
+  const ring = document.createElementNS(SVG_NS, 'circle');
+  ring.setAttribute('cx', r); ring.setAttribute('cy', r); ring.setAttribute('r', trackR);
+  ring.setAttribute('fill', 'none'); ring.setAttribute('class', 'dui-angle-ring');
+  svg.appendChild(ring);
+
+  const hand = document.createElementNS(SVG_NS, 'line');
+  hand.setAttribute('class', 'dui-angle-hand');
+  svg.appendChild(hand);
+
+  const hub = document.createElementNS(SVG_NS, 'circle');
+  hub.setAttribute('cx', r); hub.setAttribute('cy', r); hub.setAttribute('r', 3);
+  hub.setAttribute('class', 'dui-angle-hub');
+  svg.appendChild(hub);
+
+  right.appendChild(svg);
+  const valEl = document.createElement('span');
+  valEl.className = 'dui-angle-value';
+  right.appendChild(valEl);
+  wrap.appendChild(right);
+
+  const norm = (d) => ((d % 360) + 360) % 360;
+  let deg = norm(value);
+
+  function render(fire = true) {
+    deg = norm(deg);
+    const a = (deg - 90) * Math.PI / 180;    // 0° up, clockwise
+    const ex = r + Math.cos(a) * (trackR - 4);
+    const ey = r + Math.sin(a) * (trackR - 4);
+    hand.setAttribute('x1', r); hand.setAttribute('y1', r);
+    hand.setAttribute('x2', ex); hand.setAttribute('y2', ey);
+    valEl.textContent = `${Math.round(deg)}°`;
+    if (fire) onChange(deg);
+  }
+  render(false);
+
+  let dragging = false;
+  function setFromEvent(e) {
+    const rect = svg.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+    let a = Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI + 90;
+    a = norm(a);
+    if (e.shiftKey && snap) a = Math.round(a / snap) * snap;
+    deg = a; render();
+  }
+  svg.addEventListener('pointerdown', (e) => {
+    dragging = true; svg.setPointerCapture(e.pointerId);
+    svg.classList.add('dui-angle-dragging'); setFromEvent(e);
+  });
+  svg.addEventListener('pointermove', (e) => { if (dragging) setFromEvent(e); });
+  svg.addEventListener('pointerup', (e) => {
+    dragging = false; try { svg.releasePointerCapture(e.pointerId); } catch {}
+    svg.classList.remove('dui-angle-dragging');
+  });
+  svg.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    deg += -Math.sign(e.deltaY) * (e.shiftKey ? 1 : (snap || 5));
+    render();
+  }, { passive: false });
+
+  return {
+    element: wrap,
+    getValue: () => deg,
+    setValue: (v) => { deg = norm(parseFloat(v)); render(false); },
+    dispose: () => wrap.remove(),
+  };
+}
+
+// ─── SEED ──────────────────────────────────────────────────────────────────
+/**
+ * Integer seed field with a dice/roll button. Type a value directly or click
+ * the roll button to pick a random integer in [min, max].
+ *
+ * opts: { value, min, max, onChange, tooltip }
+ */
+export function createSeed(label, opts = {}) {
+  const {
+    value = 0, min = 0, max = 999999, onChange = () => {}, tooltip,
+  } = opts;
+
+  const wrap = rowEl(label, tooltip);
+  wrap.classList.add('dui-seed-row');
+
+  const inner = document.createElement('div');
+  inner.className = 'dui-seed';
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.inputMode = 'numeric';
+  input.className = 'dui-seed-input';
+
+  const roll = document.createElement('button');
+  roll.type = 'button';
+  roll.className = 'dui-seed-roll';
+  roll.dataset.tooltip = 'Roll a random seed';
+  roll.innerHTML = icons.arrowClockwise;
+
+  inner.appendChild(input); inner.appendChild(roll);
+  wrap.appendChild(inner);
+
+  let current = Math.round(clamp(value, min, max));
+  function render(fire = true) {
+    current = Math.round(clamp(current, min, max));
+    input.value = String(current);
+    if (fire) onChange(current);
+  }
+  render(false);
+
+  const randomSeed = () => Math.floor(min + Math.random() * (max - min + 1));
+
+  function commit() {
+    const n = parseInt(input.value, 10);
+    if (!Number.isNaN(n)) { current = n; render(); }
+    else render(false);
+  }
+  input.addEventListener('change', commit);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { commit(); input.blur(); }
+  });
+  roll.addEventListener('click', (e) => {
+    e.stopPropagation();
+    current = randomSeed(); render();
+  });
+
+  return {
+    element: wrap,
+    getValue: () => current,
+    setValue: (v) => { current = Math.round(+v); render(false); },
+    roll: () => { current = randomSeed(); render(); },
+    dispose: () => wrap.remove(),
+  };
+}
+
+// ─── MONITOR ─────────────────────────────────────────────────────────────
+/**
+ * Read-only live sparkline. Polls `sample()` every `interval` ms (or push
+ * values manually via the handle's `push(v)`), plots a rolling `history`-point
+ * line, and shows the latest value. Auto-scales when min/max aren't given.
+ *
+ * opts: { sample: () => number, min, max, interval, history, suffix,
+ *         precision, tooltip }
+ *
+ * This control is read-only — it never emits onChange and is not undoable.
+ */
+export function createMonitor(label, opts = {}) {
+  const {
+    sample = null, min = null, max = null,
+    interval = 250, history = 60, suffix = '', precision = 2, tooltip,
+  } = opts;
+
+  const wrap = rowEl(label, tooltip);
+  wrap.classList.add('dui-monitor-row');
+
+  const inner = document.createElement('div');
+  inner.className = 'dui-monitor';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'dui-monitor-svg');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  const area = document.createElementNS(SVG_NS, 'polygon');
+  area.setAttribute('class', 'dui-monitor-area');
+  const poly = document.createElementNS(SVG_NS, 'polyline');
+  poly.setAttribute('class', 'dui-monitor-line');
+  poly.setAttribute('fill', 'none');
+  svg.appendChild(area); svg.appendChild(poly);
+  inner.appendChild(svg);
+
+  const valEl = document.createElement('span');
+  valEl.className = 'dui-monitor-value';
+  inner.appendChild(valEl);
+  wrap.appendChild(inner);
+
+  const data = [];
+  let last = 0;
+
+  function render() {
+    let lo = min, hi = max;
+    if (lo == null || hi == null) {
+      let dmin = Infinity, dmax = -Infinity;
+      for (const v of data) { if (v < dmin) dmin = v; if (v > dmax) dmax = v; }
+      if (lo == null) lo = isFinite(dmin) ? dmin : 0;
+      if (hi == null) hi = isFinite(dmax) ? dmax : 1;
+    }
+    const span = (hi - lo) || 1;
+    const n = data.length;
+    const pts = data.map((v, i) => {
+      const x = n > 1 ? (i / (n - 1)) * 100 : 0;
+      const y = clamp(100 - ((v - lo) / span) * 100, 0, 100);
+      return `${x.toFixed(2)},${y.toFixed(2)}`;
+    });
+    poly.setAttribute('points', pts.join(' '));
+    area.setAttribute('points', pts.length ? `0,100 ${pts.join(' ')} 100,100` : '');
+    valEl.textContent = `${last.toFixed(precision)}${suffix}`;
+  }
+
+  function push(v) {
+    if (typeof v !== 'number' || Number.isNaN(v)) return;
+    last = v;
+    data.push(v);
+    while (data.length > history) data.shift();
+    render();
+  }
+  render();
+
+  let timer = null;
+  if (typeof sample === 'function') {
+    timer = setInterval(() => { try { push(sample()); } catch {} }, interval);
+  }
+
+  return {
+    element: wrap,
+    push,
+    getValue: () => last,
+    setValue: () => {},          // read-only
+    dispose: () => { if (timer) clearInterval(timer); wrap.remove(); },
+  };
+}
+
+// ─── SPRING ────────────────────────────────────────────────────────────────
+/**
+ * Physics spring editor. Two handles — duration (seconds) and bounce (0 = no
+ * overshoot, →1 = very springy) — drive a live preview of the step response.
+ * `sample(t)` returns the normalized position at time t (seconds).
+ *
+ * opts: { value: { duration, bounce }, onChange, tooltip, height }
+ */
+export function createSpring(label, opts = {}) {
+  const {
+    value = { duration: 0.5, bounce: 0.2 },
+    onChange = () => {}, tooltip, height = 84,
+  } = opts;
+
+  const wrap = rowEl(label, tooltip);
+  wrap.classList.add('dui-spring-row');
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'dui-spring-svg');
+  svg.setAttribute('viewBox', '0 0 200 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.style.height = `${height}px`;
+  svg.style.width = '100%';
+  const target = document.createElementNS(SVG_NS, 'line');
+  target.setAttribute('class', 'dui-spring-target');
+  target.setAttribute('x1', 0); target.setAttribute('x2', 200);
+  target.setAttribute('y1', 20); target.setAttribute('y2', 20);
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('class', 'dui-spring-path');
+  path.setAttribute('fill', 'none');
+  svg.appendChild(target); svg.appendChild(path);
+  wrap.appendChild(svg);
+
+  let cur = { duration: value.duration ?? 0.5, bounce: value.bounce ?? 0.2 };
+
+  // Underdamped step response. bounce→0 is critically damped (no overshoot),
+  // bounce→1 approaches an undamped oscillation.
+  function response(t) {
+    const wn = (2 * Math.PI) / Math.max(cur.duration, 1e-3);
+    const zeta = clamp(1 - cur.bounce, 1e-4, 1);
+    if (zeta < 1) {
+      const wd = wn * Math.sqrt(1 - zeta * zeta);
+      const e = Math.exp(-zeta * wn * t);
+      return 1 - e * (Math.cos(wd * t) + (zeta * wn / wd) * Math.sin(wd * t));
+    }
+    const e = Math.exp(-wn * t);
+    return 1 - e * (1 + wn * t);
+  }
+
+  function renderPreview() {
+    const tView = Math.max(cur.duration * 2.4, 0.3);
+    const N = 80;
+    let d = '';
+    for (let i = 0; i <= N; i++) {
+      const x = (i / N) * 200;
+      const t = (i / N) * tView;
+      const p = response(t);
+      const y = clamp(90 - p * 70, 2, 98);  // p=0 → y90 (bottom), p=1 → y20
+      d += (i === 0 ? 'M' : 'L') + ` ${x.toFixed(2)} ${y.toFixed(2)} `;
+    }
+    path.setAttribute('d', d.trim());
+  }
+
+  const fields = document.createElement('div');
+  fields.className = 'dui-spring-fields';
+  function fire() {
+    onChange({ duration: cur.duration, bounce: cur.bounce });
+  }
+  function field(name, key, mn, mx, stp) {
+    const f = document.createElement('label');
+    f.className = 'dui-spring-field';
+    const t = document.createElement('span');
+    t.className = 'dui-spring-field-label';
+    t.textContent = name;
+    const i = document.createElement('input');
+    i.type = 'range'; i.min = mn; i.max = mx; i.step = stp;
+    i.value = cur[key]; i.className = 'dui-spring-input';
+    const n = document.createElement('span');
+    n.className = 'dui-spring-num';
+    n.textContent = (+cur[key]).toFixed(2);
+    i.addEventListener('input', () => {
+      cur[key] = parseFloat(i.value);
+      n.textContent = cur[key].toFixed(2);
+      renderPreview(); fire();
+    });
+    f.appendChild(t); f.appendChild(i); f.appendChild(n);
+    return { el: f, input: i, num: n };
+  }
+  const fDur = field('Duration', 'duration', 0.1, 3, 0.05);
+  const fBnc = field('Bounce', 'bounce', 0, 1, 0.01);
+  fields.appendChild(fDur.el); fields.appendChild(fBnc.el);
+  wrap.appendChild(fields);
+
+  renderPreview();
+
+  return {
+    element: wrap,
+    getValue: () => ({ duration: cur.duration, bounce: cur.bounce }),
+    setValue: (v) => {
+      if (typeof v?.duration === 'number') cur.duration = v.duration;
+      if (typeof v?.bounce === 'number') cur.bounce = v.bounce;
+      fDur.input.value = cur.duration; fDur.num.textContent = cur.duration.toFixed(2);
+      fBnc.input.value = cur.bounce; fBnc.num.textContent = cur.bounce.toFixed(2);
+      renderPreview();
+    },
+    sample: (t) => response(t),
+    dispose: () => wrap.remove(),
+  };
+}
+
+// ─── ANCHOR ────────────────────────────────────────────────────────────────
+/**
+ * Transform-origin / anchor picker. Nine snap points (corners, edges, center)
+ * plus free drag anywhere in the pad. Hold Shift to snap to the thirds grid.
+ * Value is `{ x, y }` in [0,1]; `cssValue()` returns e.g. "50% 50%".
+ *
+ * opts: { value: { x, y }, onChange, size, tooltip }
+ */
+export function createAnchor(label, opts = {}) {
+  const {
+    value = { x: 0.5, y: 0.5 }, onChange = () => {}, size = 96, tooltip,
+  } = opts;
+
+  const wrap = rowEl(label, tooltip);
+  wrap.classList.add('dui-anchor-row');
+
+  const pad = document.createElement('div');
+  pad.className = 'dui-anchor';
+  pad.style.width = `${size}px`;
+  pad.style.height = `${size}px`;
+
+  const dots = [];
+  [0, 0.5, 1].forEach(py => [0, 0.5, 1].forEach(px => {
+    const d = document.createElement('div');
+    d.className = 'dui-anchor-dot';
+    d.style.left = `${px * 100}%`;
+    d.style.top = `${py * 100}%`;
+    d.dataset.x = px; d.dataset.y = py;
+    pad.appendChild(d); dots.push(d);
+  }));
+
+  const handle = document.createElement('div');
+  handle.className = 'dui-anchor-handle';
+  pad.appendChild(handle);
+  wrap.appendChild(pad);
+
+  const valEl = document.createElement('span');
+  valEl.className = 'dui-anchor-value';
+  wrap.appendChild(valEl);
+
+  let cur = { x: clamp(value.x, 0, 1), y: clamp(value.y, 0, 1) };
+  const cssValue = () => `${Math.round(cur.x * 100)}% ${Math.round(cur.y * 100)}%`;
+
+  function render(fire = true) {
+    handle.style.left = `${cur.x * 100}%`;
+    handle.style.top = `${cur.y * 100}%`;
+    dots.forEach(d => {
+      const near = Math.abs(+d.dataset.x - cur.x) < 0.02 && Math.abs(+d.dataset.y - cur.y) < 0.02;
+      d.classList.toggle('dui-anchor-dot-active', near);
+    });
+    valEl.textContent = cssValue();
+    if (fire) onChange({ ...cur });
+  }
+  render(false);
+
+  function setFromEvent(e) {
+    const r = pad.getBoundingClientRect();
+    let x = clamp((e.clientX - r.left) / (r.width || 1), 0, 1);
+    let y = clamp((e.clientY - r.top) / (r.height || 1), 0, 1);
+    if (e.shiftKey) { x = Math.round(x * 2) / 2; y = Math.round(y * 2) / 2; }
+    cur = { x, y }; render();
+  }
+
+  let dragging = false;
+  pad.addEventListener('pointerdown', (e) => {
+    dragging = true; pad.setPointerCapture(e.pointerId);
+    if (e.target.classList.contains('dui-anchor-dot')) {
+      cur = { x: +e.target.dataset.x, y: +e.target.dataset.y }; render();
+    } else {
+      setFromEvent(e);
+    }
+  });
+  pad.addEventListener('pointermove', (e) => { if (dragging) setFromEvent(e); });
+  pad.addEventListener('pointerup', (e) => {
+    dragging = false; try { pad.releasePointerCapture(e.pointerId); } catch {}
+  });
+
+  return {
+    element: wrap,
+    getValue: () => ({ ...cur }),
+    setValue: (v) => { cur = { x: clamp(v.x, 0, 1), y: clamp(v.y, 0, 1) }; render(false); },
+    cssValue,
+    dispose: () => wrap.remove(),
+  };
+}
+
+// ─── GRADIENT ──────────────────────────────────────────────────────────────
+/**
+ * Multi-stop linear-gradient editor. Drag stops along the bar, double-click to
+ * add a stop (color interpolated at that position), select a stop and edit its
+ * color, or delete it (min two stops). `cssValue()` / the onChange payload's
+ * `css` give a ready-to-use `linear-gradient(...)` string.
+ *
+ * opts: { value: { angle, stops: [{ color, pos }] }, onChange, tooltip }
+ */
+export function createGradient(label, opts = {}) {
+  const {
+    value = { angle: 90, stops: [{ color: '#000000', pos: 0 }, { color: '#ffffff', pos: 1 }] },
+    onChange = () => {}, tooltip,
+  } = opts;
+
+  const wrap = rowEl(label, tooltip);
+  wrap.classList.add('dui-gradient-row');
+
+  const bar = document.createElement('div');
+  bar.className = 'dui-gradient-bar';
+  const stopsLayer = document.createElement('div');
+  stopsLayer.className = 'dui-gradient-stops';
+  bar.appendChild(stopsLayer);
+  wrap.appendChild(bar);
+
+  const ctl = document.createElement('div');
+  ctl.className = 'dui-gradient-ctl';
+  const colorInput = document.createElement('input');
+  colorInput.type = 'color';
+  colorInput.className = 'dui-gradient-color';
+  colorInput.dataset.tooltip = 'Selected stop color';
+  const removeBtn = document.createElement('button');
+  removeBtn.type = 'button';
+  removeBtn.className = 'dui-gradient-remove';
+  removeBtn.innerHTML = icons.trash;
+  removeBtn.dataset.tooltip = 'Remove selected stop';
+  const angleWrap = document.createElement('label');
+  angleWrap.className = 'dui-gradient-angle';
+  const angleLbl = document.createElement('span');
+  angleLbl.textContent = 'Angle';
+  const angleInput = document.createElement('input');
+  angleInput.type = 'number';
+  angleInput.min = 0; angleInput.max = 360; angleInput.step = 1;
+  angleInput.className = 'dui-gradient-angle-input';
+  angleWrap.appendChild(angleLbl); angleWrap.appendChild(angleInput);
+  ctl.appendChild(colorInput); ctl.appendChild(removeBtn); ctl.appendChild(angleWrap);
+  wrap.appendChild(ctl);
+
+  let stops = value.stops.map(s => ({ color: hexNormalize(s.color), pos: clamp(s.pos, 0, 1) }))
+    .sort((a, b) => a.pos - b.pos);
+  let angle = value.angle ?? 90;
+  let sel = 0;
+
+  const stopList = () => stops.map(s => `${s.color} ${(s.pos * 100).toFixed(1)}%`).join(', ');
+  const cssValue = () => `linear-gradient(${angle}deg, ${stopList()})`;
+
+  function sampleColor(p) {
+    if (!stops.length) return '#000000';
+    if (p <= stops[0].pos) return stops[0].color;
+    if (p >= stops[stops.length - 1].pos) return stops[stops.length - 1].color;
+    for (let i = 0; i < stops.length - 1; i++) {
+      const a = stops[i], b = stops[i + 1];
+      if (p >= a.pos && p <= b.pos) {
+        const t = (p - a.pos) / ((b.pos - a.pos) || 1);
+        return hexLerp(a.color, b.color, t);
+      }
+    }
+    return stops[0].color;
+  }
+
+  function renderStops() {
+    stopsLayer.innerHTML = '';
+    stops.forEach((s, i) => {
+      const h = document.createElement('div');
+      h.className = 'dui-gradient-stop' + (i === sel ? ' dui-gradient-stop-sel' : '');
+      h.style.left = `${s.pos * 100}%`;
+      h.style.background = s.color;
+      h.dataset.i = i;
+      stopsLayer.appendChild(h);
+    });
+  }
+
+  function render(fire = true) {
+    stops.sort((a, b) => a.pos - b.pos);
+    sel = clamp(sel, 0, stops.length - 1);
+    bar.style.background = `linear-gradient(90deg, ${stopList()})`;
+    renderStops();
+    colorInput.value = hexNormalize(stops[sel].color);
+    angleInput.value = String(angle);
+    removeBtn.disabled = stops.length <= 2;
+    if (fire) onChange({ angle, stops: stops.map(s => ({ ...s })), css: cssValue() });
+  }
+  render(false);
+
+  // Select + drag stops.
+  let dragI = null;
+  stopsLayer.addEventListener('pointerdown', (e) => {
+    const t = e.target.closest('.dui-gradient-stop');
+    if (!t) return;
+    e.stopPropagation();
+    sel = +t.dataset.i; dragI = sel;
+    stopsLayer.setPointerCapture(e.pointerId);
+    render();
+  });
+  stopsLayer.addEventListener('pointermove', (e) => {
+    if (dragI == null) return;
+    const r = bar.getBoundingClientRect();
+    const p = clamp((e.clientX - r.left) / (r.width || 1), 0, 1);
+    const ref = stops[dragI];
+    ref.pos = p;
+    stops.sort((a, b) => a.pos - b.pos);
+    sel = stops.indexOf(ref); dragI = sel;
+    bar.style.background = `linear-gradient(90deg, ${stopList()})`;
+    renderStops();
+    onChange({ angle, stops: stops.map(s => ({ ...s })), css: cssValue() });
+  });
+  stopsLayer.addEventListener('pointerup', (e) => {
+    dragI = null; try { stopsLayer.releasePointerCapture(e.pointerId); } catch {}
+  });
+
+  // Double-click the bar to add a stop.
+  bar.addEventListener('dblclick', (e) => {
+    const r = bar.getBoundingClientRect();
+    const p = clamp((e.clientX - r.left) / (r.width || 1), 0, 1);
+    const stop = { color: sampleColor(p), pos: p };
+    stops.push(stop); stops.sort((a, b) => a.pos - b.pos);
+    sel = stops.indexOf(stop);
+    render();
+  });
+
+  colorInput.addEventListener('input', () => {
+    stops[sel].color = hexNormalize(colorInput.value);
+    render();
+  });
+  removeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (stops.length <= 2) return;
+    stops.splice(sel, 1);
+    sel = clamp(sel, 0, stops.length - 1);
+    render();
+  });
+  angleInput.addEventListener('input', () => {
+    const n = parseInt(angleInput.value, 10);
+    if (!Number.isNaN(n)) { angle = clamp(n, 0, 360); render(); }
+  });
+
+  return {
+    element: wrap,
+    getValue: () => ({ angle, stops: stops.map(s => ({ ...s })), css: cssValue() }),
+    setValue: (v) => {
+      if (Array.isArray(v?.stops)) {
+        stops = v.stops.map(s => ({ color: hexNormalize(s.color), pos: clamp(s.pos, 0, 1) }))
+          .sort((a, b) => a.pos - b.pos);
+      }
+      if (typeof v?.angle === 'number') angle = v.angle;
+      render(false);
+    },
+    cssValue,
     dispose: () => wrap.remove(),
   };
 }

@@ -691,6 +691,17 @@ f.addButton   (label, onClick)        // or (label, { onClick, tooltip })
 f.addButtonRow([{ label, onClick }, ...])
 f.addFile     (label, { accept, onChange })
 f.addVec3     (label, { value, min, max, step, onChange })
+f.addDial     (label, { min, max, step, value, arc, suffix, size, onChange })
+f.addRange    (label, { min, max, step, value: [lo, hi], suffix, onChange })
+f.addAngle    (label, { value, snap, size, onChange })          // degrees, Shift-snaps
+f.addSeed     (label, { value, min, max, onChange })            // int + roll button
+f.addSpring   (label, { value: { duration, bounce }, onChange })// spring + live preview
+f.addAnchor   (label, { value: { x, y }, size, onChange })      // transform-origin picker
+f.addGradient (label, { value: { angle, stops }, onChange })    // multi-stop gradient
+f.addMonitor  (label, { sample, min, max, interval, history })  // read-only sparkline
+f.addCurveEditor(label, { value: [x1, y1, x2, y2], onChange })
+f.addTimeline (label, { duration, value, loop, keyframes, onChange, onUpdate })
+f.addXYPad    (label, { value: { x, y }, size, onChange })
 f.addInfo     (text, id)              // read-only display
 f.addRaw      (htmlElement)           // bring your own widget
 
